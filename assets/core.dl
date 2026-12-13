@@ -12,9 +12,9 @@
 .decl relationship_property_boolean(relationship_id:symbol, key:symbol, value:unsigned)
 
 // 直接领域语义
-.decl contains(parent:symbol, child:symbol)
+.decl direct_contains(parent:symbol, child:symbol)
 .decl connection(relationship_id:symbol, endpoint_a:symbol, endpoint_b:symbol, relation_type:symbol, direction:symbol)
-contains(P,C) :- relationship(_,P,C,"CONTAINS","directed").
+direct_contains(P,C) :- relationship(_,P,C,"CONTAINS","directed").
 connection(R,A,B,T,D) :- relationship(R,A,B,T,D), T != "CONTAINS".
 
 // 基础语义推导
@@ -26,7 +26,7 @@ subtype(T,P) :- is_a(T,P).
 subtype(T,P) :- is_a(T,Q), subtype(Q,P).
 instance_of(X,T) :- has_type(X,T).
 instance_of(X,P) :- has_type(X,T), subtype(T,P).
-part_of(C,P) :- contains(P,C).
+part_of(C,P) :- direct_contains(P,C).
 part_of(X,Z) :- part_of(X,Y), part_of(Y,Z).
 
 // 通用完整性约束与核查
@@ -39,7 +39,7 @@ violation("TYPE_ROOT",T) :-
     equipment_type(T), T != "Equipment", !subtype(T,"Equipment").
 violation("INVALID_TYPE",X) :- has_type(X,T), !equipment_type(T).
 violation("CONTAINS_CYCLE",X) :- part_of(X,X).
-warning("MULTIPLE_PARENTS",X) :- contains(P1,X), contains(P2,X), P1 != P2.
+warning("MULTIPLE_PARENTS",X) :- direct_contains(P1,X), direct_contains(P2,X), P1 != P2.
 
 .output violation
 .output warning

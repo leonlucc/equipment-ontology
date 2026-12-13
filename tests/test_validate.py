@@ -1,0 +1,219 @@
+"""Regression tests for parser, numeric mapping, diagnostics and execution boundaries."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SPEC = importlib.util.spec_from_file_location('validator', Path(__file__).resolve().parents[1] / 'scripts/validate.py')
+v = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(v)
+
+
+class ValidatorTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.write()
+
+    def write(self, tbox='Equipment :EquipmentType\nMotor :EquipmentType\nMotor -> Equipment :IS_A\n',
+              abox='M :Equipment :Motor\n'):
+        (self.root / 'tbox.pg').write_text(tbox, encoding='utf-8')
+        (self.root / 'abox.pg').write_text(abox, encoding='utf-8')
+
+    def report(self):
+        return v.validate(self.root, engine='__missing_souffle__')
+
+    def diagnostic(self, report, code):
+        return next(d for d in report['diagnostics'] if d['id'] == code)
+
+    def test_file_and_encoding(self):
+        (self.root / 'abox.pg').unlink()
+        self.diagnostic(self.report(), 'EO-001')
+        (self.root / 'abox.pg').write_bytes(b'\xff')
+        self.diagnostic(self.report(), 'EO-002')
+
+    def test_syntax_error_position(self):
+        self.write(abox='M :Equipment\nR: M ->\n')
+        d = self.diagnostic(self.report(), 'EO-003')
+        self.assertEqual(d['line'], 2)
+        self.assertEqual(self.report()['status'], 'failed')
+
+    def test_duplicates_endpoints_and_missing_id(self):
+        self.write(abox='M :Equipment :Equipment k:1 k:2\nM :Equipment\nR: M -- X :FLUID\nR: M -- M :FLUID\nM -- M :FLUID\n')
+        report = self.report()
+        for i in range(4, 10):
+            self.diagnostic(report, f'EO-{i:03}')
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['checks']['public_rules'], 'not_run')
+
+    def test_node_and_edge_id_namespaces_are_separate(self):
+        self.write(abox='M :Equipment\nM: M -- M :FLUID\n')
+        self.assertEqual([d['id'] for d in self.report()['diagnostics']], ['EO-018'])
+
+    def test_structure_reasons(self):
+        cases = [
+            ('Equipment :Wrong\n', 'M :Equipment\n', 'MISSING_EQUIPMENT_TYPE_LABEL'),
+            ('EquipmentType :EquipmentType\n', 'M :Equipment\n', 'RESERVED_TYPE_ID'),
+            ('Equipment :EquipmentType\nEquipment -> Equipment :FLUID\n', 'M :Equipment\n', 'INVALID_TBOX_RELATION'),
+            ('Equipment :EquipmentType\n', 'M :EquipmentType\n', 'INVALID_ABOX_DECLARATION'),
+            ('Equipment :EquipmentType\n', 'M :Motor\n', 'MISSING_EQUIPMENT_LABEL'),
+            ('Equipment :EquipmentType\n', 'M :Equipment\nR: M -- M\n', 'INVALID_RELATION_LABEL_COUNT'),
+            ('Equipment :EquipmentType\n', 'M :Equipment\nR: M -- M :CONTAINS\n', 'INVALID_RELATION_DIRECTION'),
+        ]
+        for tbox, abox, reason in cases:
+            with self.subTest(reason=reason):
+                self.write(tbox, abox)
+                self.assertIn(reason, [d['reason_code'] for d in self.report()['diagnostics']])
+
+    def test_numeric_boundaries(self):
+        for raw, reason in [('9007199254740993', 'INTEGER_PRECISION_LOSS'),
+                            ('9007199254740993.0', 'INTEGER_PRECISION_LOSS'),
+                            ('1e309', 'NUMBER_OVERFLOW'), ('1e-999', 'NUMBER_UNDERFLOW')]:
+            with self.subTest(raw=raw):
+                self.write(abox=f'M :Equipment value:{raw}\n')
+                d = self.diagnostic(self.report(), 'EO-011')
+                self.assertEqual(d['reason_code'], reason)
+                self.assertEqual(d['column'], 20)
+        for raw in ['9007199254740994', '1e20', '-0', '0.1', '5e-324']:
+            self.assertIsNone(v.number(raw)[1], raw)
+        self.assertEqual(v.number('NaN')[1], 'NON_FINITE_NUMBER')
+
+    def test_parser_folding_quoted_ids_and_values(self):
+        text = '''"node id" :Equipment
+  :Motor x: 1,
+  2 text:"hello,# world" flag:true
+R:: "node id" -- "node id" :FLUID "a:b":false
+'''
+        rows = v.Parser(text).parse()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1]['id'], 'R:')
+        self.assertEqual(rows[0]['properties'][0][1][1][1], '2')
+        self.assertEqual(rows[0]['properties'][1][1][0][1], 'hello,# world')
+        self.assertEqual(rows[1]['properties'][0][0], 'a:b')
+
+    def test_parser_colons_comments_and_unicode(self):
+        rows = v.Parser('http://x :Equipment key:a:b # comment\n"😀" :Equipment text:"\\uD83D\\uDE00"\n').parse()
+        self.assertEqual(rows[0]['id'], 'http://x')
+        self.assertEqual(rows[0]['properties'][0][1][0][1], 'a:b')
+        self.assertEqual(rows[1]['id'], rows[1]['properties'][0][1][0][1])
+        self.assertEqual(v.Parser('a :Equipment a:b: value\n').parse()[0]['properties'][0][0], 'a:b')
+
+    def test_invalid_syntax(self):
+        for text in ['"a"-> b', 'a ->b', 'a->b', 'a :Equipment k:',
+                     'a :Equipment k:"\\q"', 'a :Equipment "":1', 'a :Equipment k:1,',
+                     'a :Equipment k:"unterminated', '"" :Equipment']:
+            with self.subTest(text=text):
+                with self.assertRaises(v.ParseError):
+                    v.Parser(text).parse()
+
+    def test_fact_mapping_preserves_types_and_endpoint_order(self):
+        self.write(abox='A :Equipment value:30 flag:true text:"30"\nB :Equipment\nR: B -- A :FLUID port_a:"OUT"\n')
+        tbox, _ = v.load(self.root / 'tbox.pg', [])
+        abox, _ = v.load(self.root / 'abox.pg', [])
+        data = v.facts(tbox, abox)
+        self.assertIn('equipment_property_number("A","value",30.0).', data)
+        self.assertIn('equipment_property_boolean("A","flag",1).', data)
+        self.assertIn('equipment_property_string("A","text","30").', data)
+        self.assertIn('relationship("R","B","A","FLUID","undirected").', data)
+        self.assertNotIn('relationship("R","A","B"', data)
+        self.assertIn('relationship_property_string("R","port_a","OUT").', data)
+
+    def fake_process(self, violations='', warnings='', probe='1\n', returncode=0):
+        def run(command, timeout, cwd):
+            cwd = Path(cwd)
+            if str(command[-1]).endswith('probe.dl'):
+                (cwd / 'probe.csv').write_text(probe)
+            else:
+                self.assertNotIn('UNTRUSTED', (cwd / 'model.dl').read_text())
+                (cwd / 'violation.csv').write_text(violations)
+                (cwd / 'warning.csv').write_text(warnings)
+            return returncode, ''
+        return run
+
+    def engine_report(self, **kwargs):
+        with patch.object(v.shutil, 'which', return_value='/fake/souffle'), \
+             patch.object(v, 'run_process', side_effect=self.fake_process(**kwargs)):
+            return self.report()
+
+    def test_engine_missing_and_configuration_probe(self):
+        self.diagnostic(self.report(), 'EO-018')
+        self.diagnostic(self.engine_report(probe=''), 'EO-018')
+
+    def test_public_rules_and_warning(self):
+        rows = ''.join(f'{v.CATALOG[i-1][0]}\tM\n' for i in range(12, 17))
+        report = self.engine_report(violations=rows, warnings='MULTIPLE_PARENTS\tM\n')
+        for i in range(12, 18):
+            self.diagnostic(report, f'EO-{i:03}')
+        self.assertEqual(report['status'], 'failed')
+        warning = self.engine_report(warnings='MULTIPLE_PARENTS\tM\n')
+        self.assertEqual(warning['status'], 'passed')
+        self.assertEqual(warning['diagnostics'][0]['severity'], 'warning')
+
+    def test_engine_malformed_output_discards_partial_results(self):
+        report = self.engine_report(violations='TYPE_CYCLE\tM\nBAD\n')
+        self.assertEqual([d['id'] for d in report['diagnostics']], ['EO-019'])
+        self.assertEqual(report['status'], 'incomplete')
+
+    def test_domain_rules_never_executed(self):
+        (self.root / 'tbox.dl').write_text('UNTRUSTED .input equipment')
+        report = self.engine_report()
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertEqual(report['checks']['domain_rules'], 'not_supported')
+        self.assertTrue(report['limitations'])
+
+    def test_engine_runtime_failure_and_timeout(self):
+        for behavior, code in [(OSError('cannot launch'), 'EO-019'),
+                               (subprocess.TimeoutExpired('souffle', 1), 'EO-020')]:
+            with patch.object(v.shutil, 'which', return_value='/fake/souffle'), \
+                 patch.object(v, 'run_process', side_effect=behavior):
+                self.diagnostic(self.report(), code)
+        with patch.object(v.shutil, 'which', return_value='/fake/souffle'):
+            fake = self.fake_process()
+            def run(command, timeout, cwd):
+                if command[-1].endswith('model.dl'):
+                    return 1, 'type check failed'
+                return fake(command, timeout, cwd)
+            with patch.object(v, 'run_process', side_effect=run):
+                self.diagnostic(self.report(), 'EO-019')
+
+    def test_real_process_timeout(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            v.run_process([sys.executable, '-c', 'import time; time.sleep(10)'], 0.05, self.root)
+
+    def test_cli_exit_and_json(self):
+        self.write(abox='M :Equipment\nM :Equipment\n')
+        result = subprocess.run([sys.executable, str(v.ROOT / 'scripts/validate.py'), str(self.root)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout)['status'], 'failed')
+
+    @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
+    def test_real_souffle_public_rules(self):
+        self.assertEqual(v.validate(self.root)['status'], 'passed')
+        self.write(tbox='Equipment :EquipmentType\nMotor :EquipmentType\nMotor -> Motor :IS_A\n',
+                   abox='M :Equipment :Unknown\nR: M -> M :CONTAINS\n')
+        report = v.validate(self.root)
+        for code in ('EO-013', 'EO-014', 'EO-015', 'EO-016'):
+            self.diagnostic(report, code)
+        self.assertEqual(report['status'], 'failed')
+        self.write(tbox='Motor :EquipmentType\n', abox='M :Equipment :Motor\n')
+        self.diagnostic(v.validate(self.root), 'EO-012')
+        self.write(abox='A :Equipment\nB :Equipment\nC :Equipment\n'
+                         'R1: A -> C :CONTAINS\nR2: B -> C :CONTAINS\n')
+        report = v.validate(self.root)
+        self.assertEqual(report['status'], 'passed')
+        self.diagnostic(report, 'EO-017')
+
+    def test_example(self):
+        report = v.validate(v.ROOT / 'assets/examples/hydraulic-hoist', engine='__missing_souffle__')
+        self.assertEqual([d['id'] for d in report['diagnostics']], ['EO-018'])
+        self.assertEqual(report['checks']['structure'], 'completed')
+
+
+if __name__ == '__main__':
+    unittest.main()
