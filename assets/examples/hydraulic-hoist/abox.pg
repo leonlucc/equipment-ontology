@@ -1,0 +1,21 @@
+H01 :Equipment :HydraulicHoist name:"液压启闭机"
+M01 :Equipment :Motor name:"电动机" rated_power_kw:30
+P01 :Equipment :Pump name:"液压泵" rated_pressure_mpa:16 source_ref:"设备清册:第3页","技术手册:第12页"
+V01 :Equipment :Valve name:"换向阀"
+C01 :Equipment :HydraulicCylinder name:"液压缸"
+K01 :Equipment :Controller name:"控制器"
+S01 :Equipment :Sensor name:"网络传感器"
+
+R001: H01 -> M01 :CONTAINS
+R002: H01 -> P01 :CONTAINS
+R003: H01 -> V01 :CONTAINS
+R004: H01 -> C01 :CONTAINS
+R005: H01 -> K01 :CONTAINS
+R006: H01 -> S01 :CONTAINS
+
+R007: M01 -- P01 :MECHANICAL connection_type:"shaft"
+R008: P01 -- V01 :FLUID port_a:"OUT" port_b:"P" medium:"hydraulic_oil"
+R009: C01 -- V01 :FLUID port_a:"A" port_b:"A" medium:"hydraulic_oil"
+R010: C01 -- V01 :FLUID port_a:"B" port_b:"B" medium:"hydraulic_oil"
+R011: K01 -- S01 :ELECTRICAL line_id:"L01"
+R012: K01 -- S01 :COMMUNICATION line_id:"L01" protocol:"Ethernet"

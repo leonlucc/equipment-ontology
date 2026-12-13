@@ -1,0 +1,45 @@
+// 基础谓词
+.decl equipment(equipment_id:symbol)
+.decl equipment_type(type_id:symbol)
+.decl is_a(child_type:symbol, parent_type:symbol)
+.decl has_type(equipment_id:symbol, type_id:symbol)
+.decl relationship(relationship_id:symbol, endpoint_a:symbol, endpoint_b:symbol, relation_type:symbol, direction:symbol)
+.decl equipment_property_string(equipment_id:symbol, key:symbol, value:symbol)
+.decl equipment_property_number(equipment_id:symbol, key:symbol, value:float)
+.decl equipment_property_boolean(equipment_id:symbol, key:symbol, value:unsigned)
+.decl relationship_property_string(relationship_id:symbol, key:symbol, value:symbol)
+.decl relationship_property_number(relationship_id:symbol, key:symbol, value:float)
+.decl relationship_property_boolean(relationship_id:symbol, key:symbol, value:unsigned)
+
+// 直接领域语义
+.decl contains(parent:symbol, child:symbol)
+.decl connection(relationship_id:symbol, endpoint_a:symbol, endpoint_b:symbol, relation_type:symbol, direction:symbol)
+contains(P,C) :- relationship(_,P,C,"CONTAINS","directed").
+connection(R,A,B,T,D) :- relationship(R,A,B,T,D), T != "CONTAINS".
+
+// 基础语义推导
+.decl subtype(child_type:symbol, parent_type:symbol)
+.decl instance_of(equipment_id:symbol, type_id:symbol)
+.decl part_of(child:symbol, parent:symbol)
+
+subtype(T,P) :- is_a(T,P).
+subtype(T,P) :- is_a(T,Q), subtype(Q,P).
+instance_of(X,T) :- has_type(X,T).
+instance_of(X,P) :- has_type(X,T), subtype(T,P).
+part_of(C,P) :- contains(P,C).
+part_of(X,Z) :- part_of(X,Y), part_of(Y,Z).
+
+// 通用完整性约束与核查
+.decl violation(constraint_id:symbol, object_id:symbol)
+.decl warning(constraint_id:symbol, object_id:symbol)
+
+violation("MISSING_ROOT","Equipment") :- !equipment_type("Equipment").
+violation("TYPE_CYCLE",T) :- subtype(T,T).
+violation("TYPE_ROOT",T) :-
+    equipment_type(T), T != "Equipment", !subtype(T,"Equipment").
+violation("INVALID_TYPE",X) :- has_type(X,T), !equipment_type(T).
+violation("CONTAINS_CYCLE",X) :- part_of(X,X).
+warning("MULTIPLE_PARENTS",X) :- contains(P1,X), contains(P2,X), P1 != P2.
+
+.output violation
+.output warning

@@ -1,0 +1,11 @@
+// 电动机额定功率存在时应为数值
+violation("MOTOR_POWER_TYPE",X) :-
+    instance_of(X,"Motor"), equipment_property_string(X,"rated_power_kw",_).
+violation("MOTOR_POWER_TYPE",X) :-
+    instance_of(X,"Motor"), equipment_property_boolean(X,"rated_power_kw",_).
+
+// 电动机额定功率为数值时应大于零
+violation("MOTOR_POWER",X) :-
+    instance_of(X,"Motor"), equipment_property_number(X,"rated_power_kw",V), V <= 0.0.
+
+.output instance_of
