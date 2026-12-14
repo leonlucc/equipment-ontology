@@ -205,6 +205,8 @@ class Model:
         for row in rows:
             obj = row['id']
             for key, values, pos in row['properties']:
+                if row['direction'] and key == 'relationship_id':
+                    issue(25, key, pos, obj, 'RESERVED_EDGE_KEY')
                 if not re.fullmatch('[a-z][a-z0-9]*(_[a-z0-9]+)*', key):
                     issue(25, key, pos, obj, 'INVALID_KEY')
                 for kind, raw, start in values:
@@ -251,7 +253,9 @@ class Model:
                         issue(25, f"{key}: expected {field['data_type']}", start, obj, 'TYPE_MISMATCH')
                         continue
                     value = float(raw) if kind == 'number' else raw == 'true' if kind == 'boolean' else raw
-                    if not accepts(field, value):
+                    if key == 'name' and not raw.strip():
+                        issue(25, key, start, obj, 'BLANK_NAME')
+                    elif not accepts(field, value):
                         issue(25, f'{key}: {raw}', start, obj, 'OUT_OF_RANGE')
             for key, field in attrs.items():
                 if field.get('required') and key not in seen:

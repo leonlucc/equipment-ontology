@@ -21,6 +21,7 @@
               "required": ["name"],
               "properties": {
                 "name": {
+                  "description": "实例名称是否必填由有效定义决定。提供时应含非空白字符。",
                   "properties": {
                     "data_type": {"const": "string"},
                     "multiple": {"const": false}

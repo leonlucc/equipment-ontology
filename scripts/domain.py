@@ -45,7 +45,7 @@ def prepare(source, core, reserved):
                 take(':')
                 kind = ident()
                 if kind not in ('symbol', 'number', 'unsigned', 'float'):
-                    raise ValueError('Unsupported domain type')
+                    raise ValueError(f'Unsupported domain type {kind} in {name}')
                 values.append(name + ':' + kind)
             else:
                 values.append(term())

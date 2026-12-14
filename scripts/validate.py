@@ -389,8 +389,12 @@ def facts(tbox, abox):
         for key, values, _ in row['properties']:
             if not edge and key.startswith('binding_'):
                 continue
+            seen = set()
             for kind, raw, _ in values:
                 value = number(raw)[0] if kind == 'number' else int(raw == 'true') if kind == 'boolean' else raw
+                if (kind, value) in seen:
+                    continue
+                seen.add((kind, value))
                 fact(('relationship' if edge else 'equipment') + '_property_' + kind,
                      row['id'], key, value)
     return '\n'.join(out) + '\n'
@@ -509,7 +513,7 @@ def validate(model, engine='souffle', timeout=30):
         except (UnicodeError, OSError, ValueError, RecursionError) as exc:
             checks['domain_rules'] = 'not_supported'
             emit(diags, 28, str(exc), domain_path)
-            limitations.append('Domain rules were not checked or executed.')
+            limitations.append(f'Domain rules were not checked or executed: {exc}')
     if tbox is not None and abox is not None:
         nodes = inspect_abox(abox, at, model / 'abox.pg', diags)
 

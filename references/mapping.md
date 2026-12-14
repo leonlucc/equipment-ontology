@@ -8,7 +8,7 @@
 
 - `equipment`、`equipment_type` 分别映射 ABox 设备和 `types` 下的类型 ID；`is_a` 映射从子到父的直接继承，包含省略 `extends` 时补出的根类型边。根类型自身不补边，不把传递闭包写入基础事实；`has_type` 映射设备显式类型标签，包含 `Equipment`。
 - `relationship` 映射全部 ABox 直接关系（组成及专业连接），关系类型取 PG 关系标签，方向取 `directed` 或 `undirected`，保留声明端点顺序。`relationship_id` 取原生边 ID。
-- `equipment_property_*`、`relationship_property_*` 分别映射 ABox 设备静态属性和关系属性，使用对应设备或关系 ID。TBox 类型描述属性不映射为设备属性。标识、关系类型及字符串使用 `symbol`，数值使用 `float`，布尔值使用 `unsigned`（`0` 或 `1`）。多值属性逐值映射。
+- `equipment_property_*`、`relationship_property_*` 分别映射 ABox 设备静态属性和关系属性，使用对应设备或关系 ID。TBox 类型描述属性不映射为设备属性。标识、关系类型及字符串使用 `symbol`，数值使用 `float`，布尔值使用 `unsigned`（`0` 或 `1`）。多值属性按映射后的值去重，每个不同值生成一条事实，不保留位置或次数。
 - `binding_<变量名>` 应单独解析为设备 ID、变量名和外部标识，单独检查，不应作为 `equipment_property_string` 或测点值写入规则基础事实。当前公共谓词未声明绑定谓词，领域规则不应依赖绑定信息。
 
 以[步进电机](../assets/examples/stepper-motor/tbox.yaml)为例，直接继承产生 `is_a("Motor","Equipment")` 和 `is_a("StepperMotor","Motor")`。实例显式标注 `Equipment` 和 `StepperMotor`，由规则推导 `instance_of("motor_001","Motor")`。绑定 `shaft_speed_actual` 不产生转速数值。

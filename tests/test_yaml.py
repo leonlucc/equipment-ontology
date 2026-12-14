@@ -85,6 +85,55 @@ types:
         self.pg.write_text('x :Equipment name:"X"\ne: x -- x')
         self.expect('INVALID_MODEL_STRUCTURE')
 
+    def test_instance_name_and_verify(self):
+        for value in ('', '  ', '　'):
+            self.pg.write_text(f'x :Equipment name:"{value}"')
+            self.assertEqual(self.report()['diagnostics'][0]['reason_code'], 'BLANK_NAME')
+        self.pg.write_text('x :Equipment # [VERIFY] x name unknown')
+        self.assertEqual(self.report()['diagnostics'][0]['reason_code'], 'MISSING_REQUIRED')
+        self.yaml.write_text(self.base.replace(', required: true', ''))
+        self.assertEqual([d['code'] for d in self.report()['diagnostics']], ['ENGINE_UNAVAILABLE'])
+
+    def test_relationship_properties(self):
+        prefix = 'x :Equipment name:"X"\ny :Equipment name:"Y"\ne: x -- y :'
+        for suffix, reason in [('IS_A', 'INVALID_ABOX_DECLARATION'),
+                               ('MECHANICAL relationship_id:"e"', 'RESERVED_EDGE_KEY'),
+                               ('MECHANICAL x:1,"a"', 'MIXED_TYPES')]:
+            self.pg.write_text(prefix + suffix)
+            self.assertEqual(self.report()['diagnostics'][0]['reason_code'], reason)
+        self.pg.write_text(prefix + 'MECHANICAL x:1,1.0,2')
+        self.assertEqual([d['code'] for d in self.report()['diagnostics']], ['ENGINE_UNAVAILABLE'])
+        schema = v.types_model.Model(self.base, v.number, v.NUM)
+        facts = v.facts(schema, v.Parser(self.pg.read_text()).parse())
+        self.assertEqual(facts.count('relationship_property_number('), 2)
+
+    def test_unused_enum_and_display_order(self):
+        self.yaml.write_text(self.base + """
+  Unused:
+    name: U
+    attributes:
+      code: {data_type: string, enum: [BadCode]}
+""")
+        self.expect('MEMBER_CONFLICT')
+        source = self.base.replace('maximum: 10', 'name: 甲, maximum: 10') + """
+  Other:
+    name: B
+    attributes:
+      speed: {name: 乙, data_type: number, unit: rpm}
+"""
+        for parents in ('Child, Other', 'Other, Child'):
+            text = source + '  Both: {name: C, extends: [' + parents + ']}'
+            schema = v.types_model.Model(text, v.number, v.NUM)
+            speed = schema.effective['Both']['attributes']['speed']
+            self.assertEqual((speed['name'], speed['maximum']), ('甲 / 乙', 10))
+
+    def test_unsupported_type_reports_feature(self):
+        self.dl.write_text('.type Pair = [a:symbol, b:symbol]\n.decl pair(p:Pair)')
+        report = self.report()
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertIn('.type Pair', report['limitations'][0])
+        self.assertEqual(report['checks']['public_rules'], 'not_run')
+
     def test_diamond_and_combined_types(self):
         extra = '''  Other:
     name: B
