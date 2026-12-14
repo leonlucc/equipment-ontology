@@ -15,6 +15,7 @@ metadata:
 - 选择设备类型时，按需查阅 [参考词汇表](references/vocabulary.md)。
 - 编写规则、映射事实或执行校验时，阅读 [映射与执行约定](references/mapping.md)。
 - 校验操作与结果解释见 [校验说明](references/validation.md)。
+- 用户要求可视化时，阅读 [页面生成说明](references/visualization.md)，执行 `python3 <技能目录>/scripts/visualize.py <模型目录> --open`，交付生成的离线 HTML 和校验摘要；页面为独立派生视图，不修改基础模型。
 - 公共谓词与规则以 [core.dl](assets/core.dl) 为准；项目直接引用，不修改或重复交付。
 - 格式示例：[tbox.pg](assets/examples/hydraulic-hoist/tbox.pg)、[abox.pg](assets/examples/hydraulic-hoist/abox.pg)、[tbox.dl](assets/examples/hydraulic-hoist/tbox.dl)。示例约束仅用于示范。
 

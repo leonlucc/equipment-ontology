@@ -1,2 +1,7 @@
 __pycache__/
 *.py[cod]
+.DS_Store
+
+# Local design previews and generated model viewers
+/designs/
+**/visualization/
