@@ -1,11 +1,9 @@
-// 电动机额定功率存在时应为数值
-violation("MOTOR_POWER_TYPE",X) :-
-    instance_of(X,"Motor"), equipment_property_string(X,"rated_power_kw",_).
-violation("MOTOR_POWER_TYPE",X) :-
-    instance_of(X,"Motor"), equipment_property_boolean(X,"rated_power_kw",_).
+// 本示例的交付范围要求每台液压启闭机至少包含一个液压缸，允许间接组成。
+.decl hoist_with_cylinder(hoist:symbol)
+hoist_with_cylinder(H) :-
+    instance_of(H,"HydraulicHoist"), part_of(C,H), instance_of(C,"HydraulicCylinder").
 
-// 电动机额定功率为数值时应大于零
-violation("MOTOR_POWER",X) :-
-    instance_of(X,"Motor"), equipment_property_number(X,"rated_power_kw",V), V <= 0.0.
+violation("HOIST_MISSING_CYLINDER",H) :-
+    instance_of(H,"HydraulicHoist"), !hoist_with_cylinder(H).
 
 .output instance_of

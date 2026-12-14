@@ -30,8 +30,7 @@
     const type = edge.labels[0];
     if (!relationStyles[type]) relationStyles[type] = {name:type,color:palette[Object.keys(relationStyles).length % palette.length]};
   }
-  const labels = Object.assign(Object.create(null), {name:'名称',description:'描述',source_ref:'资料来源',rated_power_kw:'额定功率',rated_pressure_mpa:'额定压力',port_a:'第一端点端口',port_b:'第二端点端口',line_id:'线路标识',medium:'介质',protocol:'协议',connection_type:'连接形式'});
-  const units = Object.assign(Object.create(null), {rated_power_kw:' kW',rated_pressure_mpa:' MPa'});
+  const labels = Object.assign(Object.create(null), {name:'名称',description:'描述',source_ref:'资料来源',port_a:'第一端点端口',port_b:'第二端点端口',line_id:'线路标识',medium:'介质',protocol:'协议',connection_type:'连接形式'});
   const glyphs = {
     Equipment:'M12 3 21 8 12 13 3 8Z M3 8V18L12 23 21 18V8 M12 13V23',
     Motor:'M4 7H18V19H4Z M18 10H22V16H18 M7 4V7 M15 4V7 M7 11V15 M11 11V15 M15 11V15',
@@ -66,23 +65,103 @@
   }
   function property(caption, key, value) {
     const row = make('div','property'), k = make('div','key',caption);
-    k.append(make('small','',key)); row.append(k,make('div','value',value)); return row;
+    if (key && key !== caption) k.append(make('small','',key));
+    row.append(k,make('div','value',value)); return row;
   }
+  const displayName = (field,key) => field.name || field.description || key;
+
+  function memberDetails(key,field,group,inherited=false) {
+    const block = make('section','member');
+    const caption = displayName(field,key);
+    const header = make('div','member-heading');
+    if (group === 'inputs' || group === 'outputs')
+      header.append(make('span','member-tag',group === 'inputs' ? '输入' : '输出'));
+    header.append(make('strong','',caption));
+    if (inherited) header.append(make('span','member-tag','继承'));
+    block.append(header);
+    if (caption !== key) block.append(make('code','member-id',key));
+
+    const list = make('dl','member-values');
+    function pair(label,value) {
+      list.append(make('dt','',label),make('dd','',value));
+    }
+    if (field.description && field.description !== caption) pair('说明',field.description);
+    if (field.data_type) {
+      pair('数据类型',field.data_type);
+      if (field.unit) pair('单位',field.unit);
+      if (group !== 'variables') pair('必填',field.required ? '是' : '否');
+      if (group === 'attributes') pair('允许多值',field.multiple ? '是' : '否');
+      for (const [attr,symbol] of [['minimum','≥'],['exclusive_minimum','>'],['maximum','≤'],['exclusive_maximum','<']]) {
+        if (attr in field) pair(symbol === '≥' || symbol === '>' ? '下限' : '上限',symbol + ' ' + field[attr]);
+      }
+      if (field.enum) pair('可选值',field.enum.join('、'));
+    }
+    if (list.childElementCount) block.append(list);
+    for (const direction of ['inputs','outputs']) {
+      for (const [id,param] of Object.entries(field[direction] || {}))
+        block.append(memberDetails(id,param,direction));
+    }
+    return block;
+  }
+
+  function showDefinitions(properties,item) {
+    for (const [group,title] of [['attributes','静态属性'],['variables','变量'],['operations','操作']]) {
+      const declared = item.definition[group] || {};
+      const entries = Object.entries(item.effective[group]);
+      entries.sort(([a],[b]) => Number(Object.hasOwn(declared,b)) - Number(Object.hasOwn(declared,a)));
+      if (!entries.length) continue;
+      const heading = make('h5','member-group',title);
+      heading.append(make('span','',entries.length));
+      properties.append(heading);
+      for (const [key,field] of entries) {
+        const own = Object.hasOwn(declared,key);
+        properties.append(memberDetails(key,field,group,!own));
+      }
+    }
+  }
+
   function resetDetails(title, caption, id, icon) {
     $('#detail-title').textContent = title; $('#object-name').textContent = caption;
     $('#object-id').textContent = id || ''; $('#object-icon').textContent = icon;
+    $('#details').scrollTop = 0;
+    $('#properties-title').hidden = false;
     $('#object-badges').replaceChildren(); $('#object-properties').replaceChildren();
   }
   function showObject(item, scope, isEdge=false) {
     resetDetails(isEdge ? '关系详情' : scope === 'tbox' ? '类型详情' : '设备详情', name(item), item.id, isEdge ? '↔' : '◇');
-    $('#properties-title').textContent = '属性';
+    const device = scope === 'abox' && !isEdge;
+    $('#properties-title').textContent = device ? '静态属性' : item.effective ? '类型定义' : '属性';
     for (const label of item.labels) $('#object-badges').append(make('span','badge',label));
     const properties = $('#object-properties');
     if (isEdge) {
       properties.append(property('第一端点','a',item.a),property('第二端点','b',item.b),property('方向','direction',item.directed ? '->' : '--'));
     }
-    for (const p of item.properties) properties.append(property(labels[p.key] || p.key,p.key,p.values.map(v => v.value + (v.type === 'number' ? units[p.key] || '' : '')).join('\n')));
-    if (!item.properties.length) properties.append(make('p','empty-list','无记录属性'));
+    if (item.implicit !== undefined) properties.append(property('继承方式','extends',item.implicit ? '默认继承' : '显式继承'));
+    function appendProperty(p) {
+      const key = p.variable || p.key;
+      const caption = device ? displayName(p,key) : labels[key] || key;
+      const suffix = p.unit && !p.variable ? ' ' + p.unit : '';
+      const row = property(caption,key,p.values.map(v => v.value + (v.type === 'number' ? suffix : '')).join('\n'));
+      row.title = [p.description !== caption && p.description, p.variable && p.key].filter(Boolean).join('\n');
+      properties.append(row);
+    }
+    for (const p of item.properties) {
+      if (p.variable || (item.effective && p.key === 'name')) continue;
+      appendProperty(p);
+    }
+    if (device) {
+      if (!properties.childElementCount) properties.append(make('p','empty-list','无静态属性'));
+      const bindings = item.properties.filter(p => p.variable);
+      if (bindings.length) {
+        properties.append(make('h4','','变量绑定'));
+        bindings.forEach(appendProperty);
+      }
+    }
+    if (item.effective) {
+      $('#properties-title').hidden = !properties.childElementCount;
+      showDefinitions(properties,item);
+    }
+    if (!properties.childElementCount) properties.append(make('p','empty-list','无记录属性'));
     if (selected[tab] !== undefined) selected[tab] = item.key;
     all('.list-row').forEach(row => {
       const active = row.dataset.key === item.key;
@@ -312,8 +391,8 @@
     for(const [key,value]of Object.entries(report.checks))pane.append(make('p','dialog-note',`${stages[key]||key}：${states[value]||value}`));
     for(const d of report.diagnostics){const row=make('div','diagnostic '+d.severity);row.append(make('strong','',`${d.id} ${d.code}`),make('div','',d.message),make('div','',d.reason||''));if(d.object_id)row.append(make('div','',`对象：${d.object_id}`));if(d.file)row.append(make('div','',`${d.file}${d.line?':'+d.line:''}`));pane.append(row);}
     if(!report.diagnostics.length)pane.append(make('p','dialog-note','无错误或警告。'));
-    if(report.checks.domain_rules==='not_supported')pane.append(make('p','dialog-note','当前校验器不支持领域规则检查与执行；规则页的展示不代表规则求值通过。'));
-    pane.append(make('p','dialog-note','检查范围：初始 EO-001 至 EO-020；未覆盖全部建模要求，工程事实仍需结合原始资料审查。'));
+    if(report.checks.domain_rules==='not_supported')pane.append(make('p','dialog-note','此模型的领域规则未执行，请查看诊断。'));
+    pane.append(make('p','dialog-note','外部绑定及工程事实仍需结合接入配置和原始资料审查。'));
     if(model.review_notes.length){pane.append(make('h3','','待核实原文'));for(const note of model.review_notes)pane.append(make('pre','',`${note.file}:${note.line}\n${note.text}`));}
     for(const note of model.notes)pane.append(make('p','dialog-note',note));
     const details=make('details'),summary=make('summary','','查看完整 JSON 报告');details.append(summary,make('pre','',JSON.stringify(report,null,2)));pane.append(details);

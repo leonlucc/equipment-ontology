@@ -43,9 +43,22 @@ class ViewerTests(unittest.TestCase):
         self.write('M :Equipment :Motor name:"电动机"\nP :Equipment :Motor name:"泵"\n'
                    'E: M -- P :FLUID port_a:"A" port_b:"B"\n')
 
-    def write(self, abox, tbox='Equipment :EquipmentType name:"设备"\nMotor :EquipmentType name:"电动机"\nMotor -> Equipment :IS_A\n'):
+    def write(self, abox):
         (self.path / 'abox.pg').write_text(abox, encoding='utf-8')
-        (self.path / 'tbox.pg').write_text(tbox, encoding='utf-8')
+        (self.path / 'tbox.yaml').write_text('''version: "1.0"
+types:
+  Equipment:
+    name: 设备
+    attributes:
+      name: {data_type: string}
+  Motor:
+    name: 电动机
+    attributes:
+      raw: {data_type: number}
+      precise: {data_type: number}
+      enabled: {data_type: boolean}
+      values: {data_type: string, multiple: true}
+''', encoding='utf-8')
 
     def generate(self, **kwargs):
         return v.generate(self.path, engine='__missing_souffle__', **kwargs)
@@ -54,7 +67,7 @@ class ViewerTests(unittest.TestCase):
         model = v.ROOT / 'assets/examples/hydraulic-hoist'
         inputs = v.snapshot(model)
         data = v.build_data(model, inputs, v.validator.validate(model, engine='__missing_souffle__'))
-        self.assertEqual(data['counts'], dict(equipment=7, relationships=12, types=9, rules=3))
+        self.assertEqual(data['counts'], dict(equipment=7, relationships=12, types=9, rules=2))
         self.assertEqual(data['model']['name'], '液压启闭机')
         fluid = [e for e in data['abox']['edges'] if {e['a'], e['b']} == {'C01', 'V01'}]
         self.assertEqual([e['id'] for e in fluid], ['R009', 'R010'])

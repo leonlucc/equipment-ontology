@@ -1,6 +1,6 @@
 # 验证
 
-Python 标准库测试，包括现有校验器与 HTML 生成器：
+按[校验说明](../references/validation.md)安装依赖后，测试校验器与 HTML 生成器：
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -14,9 +14,10 @@ node tests/routing.cjs
 
 覆盖水平／垂直直线、四个象限的正交折线、平行／反向边分离、绕开节点、自环及拥挤回退，并校验坐标转换和输入不变性；另覆盖相向边中点连接、平行线连接点分离，以及不同端点的分支间不共用长线段；对四个方向、2／3／5 条连接及混合正反向关系检查平行弧线的空间次序不发生翻转。
 
-生成示例（领域规则尚不支持，预期退出码 2）：
+生成两套示例（预期退出码均为 0）：
 
 ```sh
+python3 scripts/visualize.py assets/examples/stepper-motor
 python3 scripts/visualize.py assets/examples/hydraulic-hoist
 ```
 

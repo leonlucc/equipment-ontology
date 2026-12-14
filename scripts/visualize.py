@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate an offline equipment ontology HTML viewer. Python 3.9+, no pip dependencies."""
+"""Generate an offline equipment ontology HTML viewer. Python 3.9+."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -18,7 +18,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / 'assets' / 'topology'
-INPUTS = ('tbox.pg', 'abox.pg', 'tbox.dl')
+INPUTS = ('tbox.yaml', 'abox.pg', 'tbox.dl')
 BLOCKING = {'EO-%03d' % n for n in range(1, 11)}
 
 
@@ -53,6 +53,29 @@ def graph(source, filename):
     return {'nodes': nodes, 'edges': edges}
 
 
+def type_graph(schema, text):
+    nodes, edges = [], []
+
+    def source(pos):
+        return {'file': 'tbox.yaml', 'line': text.count('\n', 0, pos) + 1}
+
+    def key(kind, identifier):
+        return json.dumps(['tbox.yaml', kind, identifier], separators=(',', ':'))
+
+    for name, spec in schema.types.items():
+        pos = schema.marks['types', name]
+        properties = [{'key': k, 'values': [{'type': 'string', 'value': spec[k]}]}
+                      for k in ('name', 'description') if k in spec]
+        nodes.append(dict(id=name, key=key('node', name), labels=[], source=source(pos),
+                          properties=properties, definition=spec, effective=schema.effective[name]))
+        for i, parent in enumerate(schema.parents[name]):
+            start = schema.marks.get(('types', name, 'extends', i), pos)
+            edges.append(dict(id=None, key=key('edge', [name, parent]), labels=['IS_A'],
+                              source=source(start), properties=[], a=name, b=parent,
+                              directed=True, implicit='extends' not in spec))
+    return {'nodes': nodes, 'edges': edges}
+
+
 def property_values(item, key):
     return [v['value'] for prop in item['properties'] if prop['key'] == key for v in prop['values']]
 
@@ -63,9 +86,26 @@ def build_data(model, inputs, report):
         d['id'] in BLOCKING and d['severity'] == 'error' for d in report['diagnostics'])
     graphs = {name: {'nodes': [], 'edges': []} for name in ('abox', 'tbox')}
     if safe:
-        for scope in graphs:
-            filename = scope + '.pg'
-            graphs[scope] = graph(inputs[filename].decode('utf-8'), filename)
+        graphs['abox'] = graph(inputs['abox.pg'].decode('utf-8'), 'abox.pg')
+        text = inputs['tbox.yaml'].decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+        schema = validator.types_model.Model(text, validator.number, validator.NUM)
+        graphs['tbox'] = type_graph(schema, text)
+        for item in graphs['abox']['nodes']:
+            try:
+                fields = schema.resolve(item['labels'])
+            except (KeyError, ValueError):
+                continue  # Invalid combinations have diagnostics, not inferred units.
+            for prop in item['properties']:
+                key = prop['key']
+                if key.startswith('binding_'):
+                    prop['variable'] = key[8:]
+                    field = fields['variables'].get(key[8:], {})
+                else:
+                    field = fields['attributes'].get(key, {})
+                prop['unit'] = field.get('unit')
+                for key in ('name', 'description'):
+                    if key in field:
+                        prop[key] = field[key]
     rules = parse_rules('')
     if inputs['tbox.dl'] is not None:
         try:
@@ -80,10 +120,10 @@ def build_data(model, inputs, report):
     title_values = property_values(roots[0], 'name') if len(roots) == 1 else []
     title = title_values[0] if title_values else model.name
     review_notes = []
-    for name in ('tbox.pg', 'abox.pg', 'tbox.dl'):
+    for name in INPUTS:
         if inputs[name] is not None:
             for index, line in enumerate(inputs[name].decode('utf-8', errors='replace').splitlines(), 1):
-                if (name.endswith('.pg') and '# [VERIFY]' in line) or (name.endswith('.dl') and '// [VERIFY]' in line):
+                if (name.endswith(('.pg', '.yaml')) and '# [VERIFY]' in line) or (name.endswith('.dl') and '// [VERIFY]' in line):
                     review_notes.append({'file': name, 'line': index, 'text': line})
     return {'schema_version': 1, 'model': {'name': title, 'directory': model.name,
                 'generated_at': datetime.now(timezone.utc).isoformat(),
@@ -152,7 +192,7 @@ def generate(model, output=None, engine='souffle', timeout=30):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('model', type=Path, help='包含 tbox.pg、abox.pg 的模型目录')
+    parser.add_argument('model', type=Path, help='包含 tbox.yaml、abox.pg 的模型目录')
     parser.add_argument('--output', type=Path, help='输出 HTML 的路径')
     parser.add_argument('--open', action='store_true', help='生成后在默认浏览器打开')
     parser.add_argument('--engine', default='souffle')

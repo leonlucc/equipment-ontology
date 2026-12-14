@@ -1,0 +1,1 @@
+motor_001 :Equipment :StepperMotor name:"送料步进电机" full_step_angle:1.8 binding_shaft_speed_setpoint:"plc_01.motor_001.speed_command" binding_shaft_speed_actual:"plc_01.motor_001.speed_actual"

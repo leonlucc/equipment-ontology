@@ -1,0 +1,107 @@
+version: "1.0"
+
+types:
+  Equipment:
+    name: 设备
+    attributes:
+      name:
+        name: 设备名称
+        data_type: string
+        required: true
+      source_ref:
+        name: 资料来源
+        data_type: string
+        multiple: true
+
+  Motor:
+    name: 电动机
+    attributes:
+      rated_power:
+        name: 额定输出功率
+        data_type: number
+        unit: kW
+        exclusive_minimum: 0
+
+  Pump:
+    name: 泵
+    attributes:
+      rated_pressure:
+        name: 额定压力
+        data_type: number
+        unit: MPa
+        exclusive_minimum: 0
+      rated_flow:
+        name: 额定流量
+        data_type: number
+        unit: L/min
+        exclusive_minimum: 0
+    variables:
+      outlet_pressure:
+        name: 出口压力
+        data_type: number
+        unit: MPa
+
+  Valve:
+    name: 阀门
+  Actuator:
+    name: 执行器
+  Controller:
+    name: 控制器
+  Sensor:
+    name: 传感器
+  HydraulicHoist:
+    name: 液压启闭机
+    attributes:
+      rated_lift_force:
+        name: 额定启门力
+        data_type: number
+        unit: kN
+        exclusive_minimum: 0
+      lift_height:
+        name: 启门高度
+        data_type: number
+        unit: m
+        exclusive_minimum: 0
+    variables:
+      opening_setpoint:
+        name: 目标开度
+        data_type: number
+        unit: "%"
+        minimum: 0
+        maximum: 100
+      opening_actual:
+        name: 实际开度
+        description: 闸门全关时为 0%，全开时为 100%
+        data_type: number
+        unit: "%"
+        minimum: 0
+        maximum: 100
+      fault_alarm:
+        name: 故障告警
+        description: 启闭机存在未解除的故障时为真
+        data_type: boolean
+    operations:
+      set_opening:
+        name: 设定开度
+        description: 请求将闸门移动至指定开度
+        inputs:
+          opening:
+            name: 目标开度
+            data_type: number
+            unit: "%"
+            minimum: 0
+            maximum: 100
+            required: true
+      stop:
+        name: 停止启闭
+        description: 请求停止当前启门或闭门动作
+
+  HydraulicCylinder:
+    name: 液压缸
+    extends: [Actuator]
+    attributes:
+      stroke:
+        name: 额定行程
+        data_type: number
+        unit: mm
+        exclusive_minimum: 0

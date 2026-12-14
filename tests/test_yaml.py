@@ -1,0 +1,201 @@
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+
+from scripts import validate as v, visualize
+
+
+class YamlTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name)
+        self.yaml = self.path / 'tbox.yaml'
+        self.pg = self.path / 'abox.pg'
+        self.dl = self.path / 'tbox.dl'
+        self.pg.write_text('x :Equipment :Child name:"X" speed:5 binding_actual:"plc1"\n')
+        self.base = '''version: "1.0"
+types:
+  Equipment:
+    name: 设备
+    attributes:
+      name: {data_type: string, required: true}
+  Motor:
+    name: 电机
+    attributes:
+      speed: {data_type: number, unit: rpm, exclusive_minimum: 0}
+    variables:
+      actual: {data_type: number, unit: rpm}
+  Child:
+    name: 子类
+    extends: [Motor]
+    attributes:
+      speed: {data_type: number, unit: rpm, maximum: 10}
+'''
+        self.yaml.write_text(self.base)
+
+    def report(self):
+        return v.validate(self.path, engine='__missing__')
+
+    def expect(self, code):
+        report = self.report()
+        self.assertIn(code, [d['code'] for d in report['diagnostics']], report)
+
+    def test_yaml_profile(self):
+        for line in ['foo: 2', 'foo: null', 'foo: &id x', 'foo: *x', 'foo: !!str 1',
+                     'foo: 01', 'foo: .NaN', 'foo: True', 'types: {}', '---\n{}', '<<: {}',
+                     '42: foo', 'foo: 9007199254740993']:
+            with self.subTest(line=line):
+                self.yaml.write_text(self.base + line)
+                self.assertIn(self.report()['diagnostics'][0]['code'],
+                              ['INVALID_SCHEMA'] if line == 'foo: 2' else
+                              ['NUMBER_MAPPING_ERROR'] if '9007' in line else ['INVALID_YAML'])
+
+    def test_schema_and_types(self):
+        for old, new, code in [
+            ('[Motor]', '[Absent]', 'UNKNOWN_PARENT'),
+            ('[Motor]', '[Child]', 'TYPE_CYCLE'),
+            ('[Motor]', '[]', 'INVALID_SCHEMA'),
+            ('maximum: 10', 'maximum: 0', 'MEMBER_CONFLICT'),
+            ('maximum: 10', 'enum: [-1, 0]', 'MEMBER_CONFLICT'),
+            ('maximum: 10', 'enum: [false]', 'INVALID_SCHEMA'),
+            ('rpm, maximum', 'Hz, maximum', 'MEMBER_CONFLICT'),
+            ('actual:', 'speed:', 'MEMBER_CONFLICT'),
+            ('actual:', 'binding_speed:', 'INVALID_SCHEMA'),
+            ('maximum:', 'maximun:', 'INVALID_SCHEMA'),
+            ('name: 设备', 'extends: [Motor]\n    name: 设备', 'INVALID_SCHEMA')]:
+            with self.subTest(new=new):
+                self.yaml.write_text(self.base.replace(old, new))
+                self.expect(code)
+
+    def test_attributes_and_bindings(self):
+        for prop, reason in [('speed:0', 'OUT_OF_RANGE'), ('speed:11', 'OUT_OF_RANGE'),
+                             ('speed:"5"', 'TYPE_MISMATCH'), ('speed:5,7', 'SINGLE_VALUE_REQUIRED'),
+                             ('unknown:1', 'UNDECLARED_ATTRIBUTE'), ('actual:5', 'VARIABLE_VALUE'),
+                             ('binding_speed:"x"', 'UNKNOWN_VARIABLE'), ('binding_actual:4', 'INVALID_BINDING'),
+                             ('binding_actual:" "', 'INVALID_BINDING'), ('binding_actual:"a","b"', 'INVALID_BINDING'),
+                             ("binding_actual:'a'", 'DOUBLE_QUOTES_REQUIRED')]:
+            self.pg.write_text('x :Equipment :Child name:"X" ' + prop)
+            self.assertIn(reason, [d['reason_code'] for d in self.report()['diagnostics']], prop)
+        self.pg.write_text('x :Equipment')
+        self.expect('INVALID_ATTRIBUTE')
+        self.pg.write_text('x :Equipment name:"X"')
+        self.expect('ENGINE_UNAVAILABLE')
+        self.pg.write_text('x :Equipment name:"X"\ne: x -- x')
+        self.expect('INVALID_MODEL_STRUCTURE')
+
+    def test_diamond_and_combined_types(self):
+        extra = '''  Other:
+    name: B
+    extends: [Motor]
+    attributes:
+      speed: {data_type: number, unit: rpm, required: true, enum: [5, 15]}
+'''
+        self.yaml.write_text(self.base + extra + '  Both: {name: C, extends: [Child, Other]}\n')
+        for tags in [':Both', ':Other :Child', ':Child :Other']:
+            self.pg.write_text(f'x :Equipment {tags} name:"X" speed:5')
+            self.expect('ENGINE_UNAVAILABLE')
+            self.pg.write_text(f'x :Equipment {tags} name:"X" speed:15')
+            self.expect('INVALID_ATTRIBUTE')
+            self.pg.write_text(f'x :Equipment {tags} name:"X"')
+            self.expect('INVALID_ATTRIBUTE')
+        self.yaml.write_text(self.base + extra.replace('[5, 15]', '[15]'))
+        self.expect('MEMBER_CONFLICT')
+
+    def test_operation_inheritance(self):
+        operation = '''
+    operations:
+      move:
+        inputs:
+          angle: {data_type: number, unit: deg, required: true}
+'''
+        model = self.base.replace('  Child:', operation + '  Child:')
+        self.yaml.write_text(model + operation.replace('required: true', 'minimum: 0'))
+        schema = v.types_model.Model(self.yaml.read_text(), v.number, v.NUM)
+        angle = schema.effective['Child']['operations']['move']['inputs']['angle']
+        self.assertTrue(angle['required'])
+        self.assertEqual(angle['minimum'], 0)
+        for old, new in [('angle:', 'length:'), ('deg', 'rad'), ('inputs:', 'outputs:')]:
+            self.yaml.write_text(model + operation.replace(old, new))
+            self.expect('MEMBER_CONFLICT')
+
+    def test_member_labels_and_descriptions(self):
+        source = self.base.replace('unit: rpm, exclusive_minimum', 'name: 转速, unit: rpm, exclusive_minimum')
+        source = source.replace('maximum: 10', 'description: 主轴转速, maximum: 10')
+        source = source.replace('actual: {', 'actual: {name: 实测转速, ')
+        self.yaml.write_text(source)
+        _, data = visualize.generate(self.path, engine='__missing__')
+        speed = data['tbox']['nodes'][2]['effective']['attributes']['speed']
+        self.assertEqual((speed['name'], speed['description']), ('转速', '主轴转速'))
+        props = data['abox']['nodes'][0]['properties']
+        self.assertEqual([p.get('name') for p in props], [None, '转速', '实测转速'])
+        self.yaml.write_text(source.replace('name: 实测转速', 'name: false'))
+        self.expect('INVALID_SCHEMA')
+
+    def test_operation_and_parameter_labels(self):
+        example = v.ROOT / 'assets/examples/stepper-motor/tbox.yaml'
+        model = v.types_model.Model(example.read_text(), v.number, v.NUM)
+        move = model.effective['StepperMotor']['operations']['move_relative']
+        self.assertEqual(move['name'], '相对运动')
+        self.assertEqual(move['inputs']['angle']['name'], '相对转角')
+        self.assertIn('当前轴位置', move['description'])
+
+    def test_required_type_file(self):
+        self.yaml.unlink()
+        report = self.report()
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertEqual(report['diagnostics'][0]['file'], str(self.yaml))
+        self.assertEqual(report['checks']['public_rules'], 'not_run')
+
+    def test_string_enum_and_multiple(self):
+        self.yaml.write_text(self.base + '''
+      tags: {data_type: string, multiple: true, enum: [open, closed]}
+''')
+        self.pg.write_text('x :Equipment :Child name:"X" tags:"closed","open"')
+        self.expect('ENGINE_UNAVAILABLE')
+        self.pg.write_text('x :Equipment :Child name:"X" tags:"closed","bad"')
+        self.expect('INVALID_ATTRIBUTE')
+
+    def test_binding_is_not_a_fact(self):
+        schema = v.types_model.Model(self.base, v.number, v.NUM)
+        facts = v.facts(schema, v.Parser(self.pg.read_text()).parse())
+        self.assertNotIn('binding_', facts)
+        self.assertIn('is_a("Motor","Equipment")', facts)
+
+    def test_unsafe_or_unsupported_rules(self):
+        for source in ['.input equipment', '.include "file"', '.output instance_of(IO=file)',
+                       'equipment(X) :- equipment(X).', '.decl a(x:number)\na(X+1) :- a(X).',
+                       'violation("TYPE_ROOT",X) :- equipment(X).', 'warning("W",X) :- violation("V",X).']:
+            self.dl.write_text(source)
+            self.expect('UNSUPPORTED_RULE')
+            self.assertEqual(self.report()['checks']['public_rules'], 'not_run')
+
+    def test_viewer(self):
+        _, data = visualize.generate(self.path, engine='__missing__')
+        props = data['abox']['nodes'][0]['properties']
+        self.assertEqual(props[1]['unit'], 'rpm')
+        self.assertEqual(props[2]['variable'], 'actual')
+        self.assertEqual([e['implicit'] for e in data['tbox']['edges']], [True, False])
+        self.assertEqual(data['tbox']['nodes'][1]['source']['line'], 7)
+        self.yaml.write_text('types: {}')
+        _, data = visualize.generate(self.path)
+        self.assertFalse(data['graph_available'])
+
+    @unittest.skipUnless(shutil.which('souffle'), 'requires Soufflé')
+    def test_domain_rule(self):
+        src = v.ROOT / 'assets/examples/hydraulic-hoist'
+        for name in ['tbox.yaml', 'abox.pg', 'tbox.dl']:
+            shutil.copy(src / name, self.path)
+        report = v.validate(self.path)
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertIn(['C01', 'Actuator'], report['derived']['instance_of'])
+        self.pg.write_text('\n'.join(line for line in self.pg.read_text().splitlines()
+                                     if not line.startswith('R004:')))
+        report = v.validate(self.path)
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['diagnostics'][0]['constraint_id'], 'HOIST_MISSING_CYLINDER')
+        self.dl.write_text(self.dl.read_text().replace('violation(', 'warning('))
+        report = v.validate(self.path)
+        self.assertEqual(report['status'], 'passed')
+        self.assertEqual(report['diagnostics'][0]['severity'], 'warning')

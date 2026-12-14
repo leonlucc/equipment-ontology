@@ -1,5 +1,4 @@
 """Regression tests for parser, numeric mapping, diagnostics and execution boundaries."""
-import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -8,9 +7,20 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-SPEC = importlib.util.spec_from_file_location('validator', Path(__file__).resolve().parents[1] / 'scripts/validate.py')
-v = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(v)
+from scripts import validate as v
+
+TBOX = '''version: "1.0"
+types:
+  Equipment:
+    name: 设备
+    attributes:
+      name: {data_type: string}
+      value: {data_type: number}
+      text: {data_type: string}
+      flag: {data_type: boolean}
+  Motor:
+    name: 电动机
+'''
 
 
 class ValidatorTests(unittest.TestCase):
@@ -20,9 +30,8 @@ class ValidatorTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.write()
 
-    def write(self, tbox='Equipment :EquipmentType\nMotor :EquipmentType\nMotor -> Equipment :IS_A\n',
-              abox='M :Equipment :Motor\n'):
-        (self.root / 'tbox.pg').write_text(tbox, encoding='utf-8')
+    def write(self, tbox=TBOX, abox='M :Equipment :Motor\n'):
+        (self.root / 'tbox.yaml').write_text(tbox, encoding='utf-8')
         (self.root / 'abox.pg').write_text(abox, encoding='utf-8')
 
     def report(self):
@@ -57,17 +66,15 @@ class ValidatorTests(unittest.TestCase):
 
     def test_structure_reasons(self):
         cases = [
-            ('Equipment :Wrong\n', 'M :Equipment\n', 'MISSING_EQUIPMENT_TYPE_LABEL'),
-            ('EquipmentType :EquipmentType\n', 'M :Equipment\n', 'RESERVED_TYPE_ID'),
-            ('Equipment :EquipmentType\nEquipment -> Equipment :FLUID\n', 'M :Equipment\n', 'INVALID_TBOX_RELATION'),
-            ('Equipment :EquipmentType\n', 'M :EquipmentType\n', 'INVALID_ABOX_DECLARATION'),
-            ('Equipment :EquipmentType\n', 'M :Motor\n', 'MISSING_EQUIPMENT_LABEL'),
-            ('Equipment :EquipmentType\n', 'M :Equipment\nR: M -- M\n', 'INVALID_RELATION_LABEL_COUNT'),
-            ('Equipment :EquipmentType\n', 'M :Equipment\nR: M -- M :CONTAINS\n', 'INVALID_RELATION_DIRECTION'),
+            ('M :EquipmentType\n', 'INVALID_ABOX_DECLARATION'),
+            ('M :Motor\n', 'MISSING_EQUIPMENT_LABEL'),
+            ('M :Equipment\nR: M -- M\n', 'INVALID_RELATION_LABEL_COUNT'),
+            ('M :Equipment\nR: M -- M :CONTAINS\n', 'INVALID_RELATION_DIRECTION'),
+            ('M :Equipment\nR: M -> M :IS_A\n', 'INVALID_ABOX_DECLARATION'),
         ]
-        for tbox, abox, reason in cases:
+        for abox, reason in cases:
             with self.subTest(reason=reason):
-                self.write(tbox, abox)
+                self.write(abox=abox)
                 self.assertIn(reason, [d['reason_code'] for d in self.report()['diagnostics']])
 
     def test_numeric_boundaries(self):
@@ -113,7 +120,7 @@ R:: "node id" -- "node id" :FLUID "a:b":false
 
     def test_fact_mapping_preserves_types_and_endpoint_order(self):
         self.write(abox='A :Equipment value:30 flag:true text:"30"\nB :Equipment\nR: B -- A :FLUID port_a:"OUT"\n')
-        tbox, _ = v.load(self.root / 'tbox.pg', [])
+        tbox = v.types_model.Model(TBOX, v.number, v.NUM)
         abox, _ = v.load(self.root / 'abox.pg', [])
         data = v.facts(tbox, abox)
         self.assertIn('equipment_property_number("A","value",30.0).', data)
@@ -159,7 +166,7 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.assertEqual([d['id'] for d in report['diagnostics']], ['EO-019'])
         self.assertEqual(report['status'], 'incomplete')
 
-    def test_domain_rules_never_executed(self):
+    def test_unsupported_domain_rules_never_executed(self):
         (self.root / 'tbox.dl').write_text('UNTRUSTED .input equipment')
         report = self.engine_report()
         self.assertEqual(report['status'], 'incomplete')
@@ -195,14 +202,14 @@ R:: "node id" -- "node id" :FLUID "a:b":false
     @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
     def test_real_souffle_public_rules(self):
         self.assertEqual(v.validate(self.root)['status'], 'passed')
-        self.write(tbox='Equipment :EquipmentType\nMotor :EquipmentType\nMotor -> Motor :IS_A\n',
-                   abox='M :Equipment :Unknown\nR: M -> M :CONTAINS\n')
-        report = v.validate(self.root)
-        for code in ('EO-013', 'EO-014', 'EO-015', 'EO-016'):
-            self.diagnostic(report, code)
-        self.assertEqual(report['status'], 'failed')
-        self.write(tbox='Motor :EquipmentType\n', abox='M :Equipment :Motor\n')
-        self.diagnostic(v.validate(self.root), 'EO-012')
+        self.write(tbox=TBOX + '    extends: [Motor]\n')
+        self.diagnostic(v.validate(self.root), 'EO-013')
+        self.write(abox='M :Equipment :Unknown\n')
+        self.diagnostic(v.validate(self.root), 'EO-015')
+        self.write(abox='M :Equipment\nR: M -> M :CONTAINS\n')
+        self.diagnostic(v.validate(self.root), 'EO-016')
+        self.write(tbox='version: "1.0"\ntypes: {Motor: {name: 电动机}}\n')
+        self.diagnostic(v.validate(self.root), 'EO-022')
         self.write(abox='A :Equipment\nB :Equipment\nC :Equipment\n'
                          'R1: A -> C :CONTAINS\nR2: B -> C :CONTAINS\n')
         report = v.validate(self.root)

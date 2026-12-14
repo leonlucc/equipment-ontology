@@ -1,0 +1,258 @@
+"""Strict YAML source mapping, type resolution and instance checks."""
+from graphlib import TopologicalSorter, CycleError
+from pathlib import Path
+import json
+import math
+import re
+import sys
+
+
+class Invalid(ValueError):
+    def __init__(self, reason, pos=0, obj=None, code=21):
+        super().__init__(reason)
+        self.pos, self.obj, self.code = pos, obj, code
+
+
+def parse(text, number, numeric):
+    import yaml
+    from jsonschema import Draft202012Validator
+
+    marks = {}
+
+    class Loader(yaml.BaseLoader):
+        def compose_node(self, parent, index):
+            event = self.peek_event()
+            if event.anchor or getattr(event, 'tag', None):
+                raise Invalid('禁止锚点、别名及显式标签', event.start_mark.index)
+            return super().compose_node(parent, index)
+
+    def decode(node, path):
+        pos = marks[path] = node.start_mark.index
+        if isinstance(node, yaml.MappingNode):
+            result = {}
+            for key, value in node.value:
+                name = decode(key, path + (None,))
+                start = key.start_mark.index
+                if not isinstance(name, str) or name == '<<':
+                    raise Invalid('键必须是字符串且不能为合并键', start)
+                if name in result:
+                    raise Invalid(f'重复键 {name!r}', start)
+                result[name] = decode(value, path + (name,))
+                marks[path + (name,)] = start
+            return result
+        if isinstance(node, yaml.SequenceNode):
+            return [decode(child, path + (i,)) for i, child in enumerate(node.value)]
+        value = node.value
+        if any(0xd800 <= ord(c) <= 0xdfff for c in value):
+            raise Invalid('无效 Unicode 字符', pos)
+        if node.style:
+            return value
+        if value in ('true', 'false'):
+            return value == 'true'
+        if numeric.fullmatch(value):
+            result, error = number(value)
+            if error:
+                raise Invalid(error, pos, code=11)
+            return result
+        if (value in ('', '~', 'null', 'Null', 'NULL', 'True', 'False', 'TRUE', 'FALSE')
+                or re.fullmatch(r'[+-]?(?:\.(?:inf|nan)|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?|0o[0-7]+|0x[0-9a-f]+)', value, re.I)):
+            raise Invalid(f'不允许的标量 {value!r}，字符串请加引号', pos)
+        return value
+
+    try:
+        root = yaml.compose(text, Loader=Loader)
+        if root is None:
+            raise Invalid('空 YAML 文档')
+        data = decode(root, ())
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, 'problem_mark', None)
+        raise Invalid(str(exc), mark.index if mark else 0) from exc
+    schema = Path(__file__).resolve().parents[1] / 'assets/tbox.schema.json'
+    validator = Draft202012Validator(json.loads(schema.read_text(encoding='utf-8')))
+    error = next(validator.iter_errors(data), None)
+    if error:
+        path = tuple(error.absolute_path)
+        raise Invalid(f'{".".join(map(str, path)) or "TBox"}: {error.message}',
+                      marks.get(path, 0), path[1] if len(path) > 1 else None, 22)
+    return data['types'], marks
+
+
+def accepts(field, value):
+    if 'enum' in field and value not in field['enum']:
+        return False
+    return (('minimum' not in field or value >= field['minimum'])
+            and ('maximum' not in field or value <= field['maximum'])
+            and ('exclusive_minimum' not in field or value > field['exclusive_minimum'])
+            and ('exclusive_maximum' not in field or value < field['exclusive_maximum']))
+
+
+def combine_values(fields):
+    first = fields[0]
+    if first['data_type'] == 'string' and any(
+            not re.fullmatch(r'[a-z][a-z0-9]*(_[a-z0-9]+)*', value)
+            for field in fields if field['data_type'] == 'string' for value in field.get('enum', [])):
+        raise ValueError('字符串枚举值应采用 snake_case')
+    result = {'data_type': first['data_type']}
+    for key, default in [('data_type', None), ('unit', None), ('multiple', False)]:
+        if any(f.get(key, default) != first.get(key, default) for f in fields):
+            raise ValueError(f'{key} 不一致')
+        if key in first:
+            result[key] = first[key]
+    for key, select in [('minimum', max), ('exclusive_minimum', max),
+                        ('maximum', min), ('exclusive_maximum', min)]:
+        limits = [f[key] for f in fields if key in f]
+        if limits:
+            result[key] = select(limits)
+    if any(f.get('required') for f in fields):
+        result['required'] = True
+    enums = [f['enum'] for f in fields if 'enum' in f]
+    if enums:
+        result['enum'] = [v for v in enums[0] if all(accepts(f, v) for f in fields)]
+        if not result['enum']:
+            raise ValueError('枚举与值域交集为空')
+    if result['data_type'] == 'number' and not enums:
+        lower = result.get('minimum', -sys.float_info.max)
+        if 'exclusive_minimum' in result:
+            lower = max(lower, math.nextafter(result['exclusive_minimum'], math.inf))
+        if not math.isfinite(lower) or not accepts(result, lower):
+            raise ValueError('数值区间交集为空')
+    return result
+
+
+GROUPS = ('attributes', 'variables', 'operations')
+
+
+def display_metadata(fields, owners, ancestry):
+    """Keep the most specific text for each field, independent of parent order."""
+    result = {}
+    for key in ('name', 'description'):
+        texts = {owner: field[key].strip() for owner, field in zip(owners, fields)
+                 if field.get(key, '').strip()}
+        if texts:
+            values = [value for owner, value in texts.items()
+                      if not any(owner != other and owner in ancestry[other] for other in texts)]
+            result[key] = ' / '.join(dict.fromkeys(values))
+    return result
+
+
+def merge(types, lineage, ancestry):
+    declarations = {}
+    for owner in sorted(lineage):
+        for group in GROUPS:
+            for name, spec in types[owner].get(group, {}).items():
+                declarations.setdefault(name, []).append((owner, group, spec))
+    effective = {key: {} for key in GROUPS}
+    for name, entries in declarations.items():
+        owners, groups, fields = zip(*entries)
+        try:
+            if len(set(groups)) != 1:
+                raise ValueError('跨类别重名')
+            group = groups[0]
+            if group == 'operations':
+                merged = {}
+                for direction in ('inputs', 'outputs'):
+                    params = [f.get(direction, {}) for f in fields]
+                    if any(p.keys() != params[0].keys() for p in params):
+                        raise ValueError(f'{direction} 参数名不同')
+                    merged[direction] = {}
+                    for key in params[0]:
+                        try:
+                            values = [p[key] for p in params]
+                            merged[direction][key] = combine_values(values)
+                            merged[direction][key].update(display_metadata(values, owners, ancestry))
+                        except ValueError as exc:
+                            raise ValueError(f'{direction}.{key}: {exc}') from exc
+            else:
+                merged = combine_values(fields)
+            merged.update(display_metadata(fields, owners, ancestry))
+            effective[group][name] = merged
+        except ValueError as exc:
+            raise ValueError(f'{name} ({", ".join(owners)}): {exc}') from exc
+    return effective
+
+
+class Model:
+    def __init__(self, text, number, numeric):
+        self.types, marks = parse(text, number, numeric)
+        self.marks, self.lineage, self.effective = marks, {}, {}
+        self.parents = {}
+        for name, spec in self.types.items():
+            path = ('types', name)
+            pos = marks[path]
+            self.parents[name] = spec.get('extends', [] if name == 'Equipment' else ['Equipment'])
+            for i, parent in enumerate(self.parents[name]):
+                start = marks.get(path + ('extends', i), pos)
+                if parent not in self.types:
+                    raise Invalid(f'{name} 引用未声明父类型 {parent}', start, name, 23)
+        try:
+            for name in TopologicalSorter(self.parents).static_order():
+                lineage = {name}.union(*(self.lineage[p] for p in self.parents[name]))
+                self.lineage[name] = lineage
+                try:
+                    self.effective[name] = merge(self.types, lineage, self.lineage)
+                except ValueError as exc:
+                    raise Invalid(str(exc), marks['types', name], name, 24) from exc
+        except CycleError as exc:
+            name = exc.args[1][0]
+            raise Invalid(' -> '.join(exc.args[1]), marks['types', name], name, 13) from exc
+
+    def resolve(self, labels):
+        if len(labels) == 1:
+            return self.effective[labels[0]]
+        return merge(self.types, set().union(*(self.lineage[t] for t in labels)), self.lineage)
+
+    def check(self, rows, text, issue):
+        for row in rows:
+            obj = row['id']
+            for key, values, pos in row['properties']:
+                if not re.fullmatch('[a-z][a-z0-9]*(_[a-z0-9]+)*', key):
+                    issue(25, key, pos, obj, 'INVALID_KEY')
+                for kind, raw, start in values:
+                    if kind == 'string' and text[start] != '"':
+                        issue(25, key, start, obj, 'DOUBLE_QUOTES_REQUIRED')
+                if len({v[0] for v in values}) > 1:
+                    issue(25, key, pos, obj, 'MIXED_TYPES')
+            if row['direction']:
+                if row['labels'] and not re.fullmatch('[A-Z][A-Z0-9]*(_[A-Z0-9]+)*', row['labels'][0][0]):
+                    issue(25, '关系标签应采用 UPPER_SNAKE_CASE', row['pos'], obj)
+                continue
+            labels = [t for t, _ in row['labels'] if t != 'Equipment'] or ['Equipment']
+            unknown = set(labels) - self.types.keys()
+            if unknown:
+                issue(15, ', '.join(sorted(unknown)), row['pos'], obj)
+                continue
+            for t in labels:
+                if any(t != u and t in self.lineage[u] for u in labels):
+                    issue(25, t, row['pos'], obj, 'REDUNDANT_TYPE')
+            try:
+                effective = self.resolve(labels)
+            except ValueError as exc:
+                issue(24, str(exc), row['pos'], obj)
+                continue
+            attrs = effective['attributes']
+            seen = set()
+            for key, values, pos in row['properties']:
+                seen.add(key)
+                if key.startswith('binding_'):
+                    if key[8:] not in effective['variables']:
+                        issue(26, key, pos, obj, 'UNKNOWN_VARIABLE')
+                    elif len(values) != 1 or values[0][0] != 'string' or not values[0][1].strip():
+                        issue(26, key, pos, obj, 'INVALID_BINDING')
+                    continue
+                if key not in attrs:
+                    reason = 'VARIABLE_VALUE' if key in effective['variables'] else 'UNDECLARED_ATTRIBUTE'
+                    issue(25, key, pos, obj, reason)
+                    continue
+                field = attrs[key]
+                if len(values) > 1 and not field.get('multiple'):
+                    issue(25, key, pos, obj, 'SINGLE_VALUE_REQUIRED')
+                for kind, raw, start in values:
+                    if kind != field['data_type']:
+                        issue(25, f"{key}: expected {field['data_type']}", start, obj, 'TYPE_MISMATCH')
+                        continue
+                    value = float(raw) if kind == 'number' else raw == 'true' if kind == 'boolean' else raw
+                    if not accepts(field, value):
+                        issue(25, f'{key}: {raw}', start, obj, 'OUT_OF_RANGE')
+            for key, field in attrs.items():
+                if field.get('required') and key not in seen:
+                    issue(25, key, row['pos'], obj, 'MISSING_REQUIRED')

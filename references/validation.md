@@ -1,8 +1,32 @@
 # 校验器与错误码
 
+## TBox 1.0 审查范围
+
+模型目录包含 `tbox.yaml`、`abox.pg` 及可选的 `tbox.dl`。
+
+1. 检查 YAML 原文的重复键、标量、标签及别名，再按 [Schema](../assets/tbox.schema.json) 检查结构。
+2. 展开默认继承，检查父类型、环路、成员及约束冲突，再检查每台设备的多类型组合。
+3. 检查 PG 结构和关系，按有效定义验证静态值、必填项、多值、绑定前缀和目标变量。外部数据源的可用性与换算另行核查。
+4. 按[映射约定](mapping.md)检查数值与基础事实，执行公共及项目规则。执行不完整应报告未完成。
+
+可基于[步进电机示例](../assets/examples/stepper-motor/abox.pg)逐项独立变更，核对预期结果。
+
+| 单项变更 | 预期结果 |
+|---|---|
+| 保留原样，告警未绑定 | 允许 |
+| 增加 `rated_power:0.75` | 允许，继承自 Motor，单位 kW |
+| 将 `full_step_angle` 删除、改为 `"1.8"` 或改为 `0` | 分别违反必填、类型或开区间下界要求 |
+| 增加 `shaft_speed_actual:30` | 禁止将变量值直接写入实例 |
+| 增加 `binding_rated_power:"p1"` | 额定功率是属性，不能绑定 |
+| 将 Motor 的父类型改为 StepperMotor | 继承成环 |
+
 ## 前置条件与安装
 
-需要 Python 3.9+；公共规则求值需要 64 位 Soufflé。
+需要 Python 3.9+ 和 64 位 Soufflé 2.5。在技能根目录安装解析及结构校验依赖。
+
+```sh
+python3 -m pip install -r requirements.txt
+```
 
 macOS（Homebrew）：
 
@@ -33,27 +57,29 @@ python3 scripts/validate.py /path/to/model --format text
 python3 scripts/validate.py /path/to/model --engine /path/to/souffle --timeout 30
 ```
 
-模型目录包含 `tbox.pg`、`abox.pg` 及可选的 `tbox.dl`。默认输出 JSON；保存报告时重定向到独立文件。模型只读，公共规则来自 `assets/core.dl`，临时文件自动清理。每次引擎调用默认限时 30 秒，包括配置探针和公共规则求值，最多调用两次。
+默认输出 JSON；保存报告时重定向到独立文件。模型只读，公共规则来自 `assets/core.dl`，临时文件自动清理。每次引擎调用默认限时 30 秒，包括配置探针和公共规则求值，最多调用两次。
 
 ## 结果与覆盖范围
 
 | status | 退出码 | 含义 |
 |---|---|---|
 | `passed` | 0 | 已支持的检查完成且无错误，允许警告 |
-| `failed` | 1 | 发现语法、结构、映射或公共语义违规；前置错误阻止求值 |
+| `failed` | 1 | 发现语法、结构、映射或规则违规；前置错误阻止求值 |
 | `incomplete` | 2 | 文件读取/解码或引擎执行失败，或存在未支持的领域规则；保留已发现的违规 |
 
 `checks` 记录结构、映射、公共规则和领域规则阶段。`completed` 表示检查已执行，不表示无错误；未执行为 `not_run`，公共规则执行失败为 `failed`。
 
-存在 `tbox.dl`（含空文件）时，领域规则不检查、不执行，阶段为 `not_supported`，整体为 `incomplete`；不存在时为 `not_applicable`。
+校验器支持无函数、无新值生成的领域规则子集。可用 `.decl` 声明标量谓词，使用合取、分层否定、比较和正向递归，并用普通 `.output` 输出派生谓词。请先声明再引用。引擎统一执行公共和领域规则，输出表保存在 JSON 的 `derived` 字段中，单元格为字符串。
 
-通过仅覆盖下列检查。尚未覆盖命名与名称要求、字符串双引号及多值类型要求、冗余类型标签、领域规则、内存及输出硬限制；工程事实仍需审查。
+复合类型、算术生成、析取、转义字符串、自定义 I/O 等当前不执行。无法确认规则合规时返回 `incomplete`，不执行部分程序。无领域文件时为 `not_applicable`。
+
+POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 256 MiB。未限制进程总内存和所有文件的合计大小。外部测点、操作执行、单位换算及工程语义需要另行核查。
 
 ## 诊断字段
 
-编号永久保留，新增项从 `EO-021` 追加，不复用。`id` 为编号，`code` 为错误码，`message` 为固定英文描述，`severity` 为 `error` 或 `warning`；`reason` 为动态英文原因，`reason_code` 为下列原因分类。
+编号永久保留，新增项从 `EO-021` 追加，不复用。`id` 为编号，`code` 为错误码，`message` 为固定英文描述，`severity` 为 `error` 或 `warning`；`reason` 为具体原因，`reason_code` 为下列原因分类。
 
-`file`、`line`、`column` 定位输入文件，行列从 1 开始；`object_id` 标识相关对象，`constraint_id` 记录公共约束 ID。无法确定的字段为 `null`。结构问题通常定位声明，数值问题定位属性值。节点与边的 ID 分别唯一。
+`file`、`line`、`column` 定位输入文件，行列从 1 开始；`object_id` 标识相关对象，`constraint_id` 记录公共或领域约束 ID。无法确定的字段为 `null`。结构问题通常定位声明，数值问题定位属性值。节点与边的 ID 分别唯一。
 
 ## 错误码注册表
 
@@ -68,29 +94,35 @@ python3 scripts/validate.py /path/to/model --engine /path/to/souffle --timeout 3
 | EO-007 | `MISSING_EDGE_ID` | ABox relationship ID is required. | 错误 | ABox 边缺少原生边 ID | 检查边声明 ID 字段 |
 | EO-008 | `DUPLICATE_LABEL` | Label must not be declared more than once. | 错误 | 同一声明重复使用标签 | 检查原始标签列表 |
 | EO-009 | `DUPLICATE_PROPERTY_KEY` | Property key must not be declared more than once. | 错误 | 同一声明重复使用属性键 | 检查原始属性列表；合法多值不算重复键 |
-| EO-010 | `INVALID_MODEL_STRUCTURE` | Model structure does not conform to the specification. | 错误 | 模型结构不符合下列固定条件 | 按 TBox/ABox 检查节点、关系标签与方向 |
+| EO-010 | `INVALID_MODEL_STRUCTURE` | Model structure does not conform to the specification. | 错误 | 模型结构不符合下列固定条件 | 按 ABox 要求检查节点、关系标签与方向 |
 | EO-011 | `NUMBER_MAPPING_ERROR` | Numeric value cannot be mapped to binary64. | 错误 | 数值无法按约定映射到 binary64 | 使用 Decimal 和 float 比对原始数值与转换结果 |
 | EO-012 | `MISSING_ROOT` | Root equipment type is missing. | 错误 | 根类型 Equipment 缺失 | 读取 core.dl 的 MISSING_ROOT |
-| EO-013 | `TYPE_CYCLE` | Type inheritance contains a cycle. | 错误 | 类型继承存在环 | 读取 core.dl 的 TYPE_CYCLE |
+| EO-013 | `TYPE_CYCLE` | Type inheritance contains a cycle. | 错误 | 类型继承存在环 | 检查继承图及公共规则 TYPE_CYCLE |
 | EO-014 | `TYPE_ROOT` | Equipment type must inherit from Equipment. | 错误 | 非根类型未继承 Equipment | 读取 core.dl 的 TYPE_ROOT |
-| EO-015 | `INVALID_TYPE` | Equipment references an undeclared type. | 错误 | 设备引用未声明类型 | 读取 core.dl 的 INVALID_TYPE |
+| EO-015 | `INVALID_TYPE` | Equipment references an undeclared type. | 错误 | 设备引用未声明类型 | 检查类型引用及公共规则 INVALID_TYPE |
 | EO-016 | `CONTAINS_CYCLE` | Physical composition contains a cycle. | 错误 | 物理组成存在环 | 读取 core.dl 的 CONTAINS_CYCLE |
 | EO-017 | `MULTIPLE_PARENTS` | Equipment has multiple direct composition parents. | 警告 | 设备有多个直接组成父节点 | 读取 core.dl 的 MULTIPLE_PARENTS，交人工核查 |
 | EO-018 | `ENGINE_UNAVAILABLE` | Required rule engine is unavailable. | 错误 | 引擎未找到或未通过 binary64 配置自检 | 定位可执行程序并运行浮点比较探针 |
 | EO-019 | `ENGINE_EXECUTION_FAILED` | Rule engine execution failed. | 错误 | 引擎异常退出或输出缺失、格式错误 | 检查退出状态和公共诊断输出；丢弃部分结果 |
 | EO-020 | `EVALUATION_TIMEOUT` | Rule evaluation exceeded the time limit. | 错误 | 引擎运行超时 | 子进程超时控制；POSIX 终止进程组，其他平台终止直接子进程 |
+| EO-021 | `INVALID_YAML` | Invalid YAML syntax or scalar. | 错误 | 标量、键或语法不合规 | TBox 1.0 校验 |
+| EO-022 | `INVALID_SCHEMA` | Invalid TBox structure. | 错误 | 类型声明不符合 Schema | TBox 1.0 校验 |
+| EO-023 | `UNKNOWN_PARENT` | Unknown parent type. | 错误 | 父类型不存在 | TBox 1.0 校验 |
+| EO-024 | `MEMBER_CONFLICT` | Incompatible member definitions. | 错误 | 成员、参数或值域冲突 | TBox 1.0 校验 |
+| EO-025 | `INVALID_ATTRIBUTE` | Invalid instance property or label. | 错误 | 实例属性或命名不合规 | TBox 1.0 校验 |
+| EO-026 | `INVALID_BINDING` | Invalid variable binding. | 错误 | 变量未声明或绑定无效 | TBox 1.0 校验 |
+| EO-027 | `DEPENDENCY_ERROR` | Install requirements.txt or restore schema. | 错误 | 缺少解析或校验依赖 | TBox 1.0 校验 |
+| EO-028 | `UNSUPPORTED_RULE` | Domain rules could not be verified. | 错误 | 规则不在可验证范围 | TBox 1.0 校验 |
+| EO-029 | `DOMAIN_CONSTRAINT` | Domain constraint triggered. | 错误或警告 | 领域约束触发 | Soufflé |
 
 ## 结构与数值原因分类
 
 | 编号 | reason_code | 触发条件 |
 |---|---|---|
-| EO-010 | `MISSING_EQUIPMENT_TYPE_LABEL` | TBox 节点缺少 EquipmentType |
-| EO-010 | `RESERVED_TYPE_ID` | 将 EquipmentType 用作类型 ID |
-| EO-010 | `INVALID_TBOX_RELATION` | TBox 关系不是 IS_A |
 | EO-010 | `INVALID_ABOX_DECLARATION` | ABox 声明 EquipmentType 节点或 IS_A 关系 |
 | EO-010 | `MISSING_EQUIPMENT_LABEL` | ABox 节点缺少 Equipment |
 | EO-010 | `INVALID_RELATION_LABEL_COUNT` | 关系语义标签数量不为 1 |
-| EO-010 | `INVALID_RELATION_DIRECTION` | IS_A 或 CONTAINS 使用无向边 |
+| EO-010 | `INVALID_RELATION_DIRECTION` | CONTAINS 使用无向边 |
 | EO-011 | `INTEGER_PRECISION_LOSS` | 数学整数无法精确映射；包括数值为整数的小数及科学记数形式 |
 | EO-011 | `NON_FINITE_NUMBER` | 非有限数值；PG 数值语法不接受 NaN/Infinity，该原因作为映射层防御检查保留 |
 | EO-011 | `NUMBER_OVERFLOW` | binary64 溢出或无法完成数值转换 |

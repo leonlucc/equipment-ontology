@@ -1,0 +1,56 @@
+version: "1.0"
+
+types:
+  Equipment:
+    name: 设备
+    attributes:
+      name:
+        name: 设备名称
+        data_type: string
+        required: true
+
+  Motor:
+    name: 电动机
+    attributes:
+      rated_power:
+        name: 额定输出功率
+        data_type: number
+        unit: kW
+        exclusive_minimum: 0
+
+  StepperMotor:
+    name: 步进电机
+    extends: [Motor]
+    attributes:
+      full_step_angle:
+        name: 整步角
+        description: 每个整步对应的标称轴转角
+        data_type: number
+        unit: deg
+        required: true
+        exclusive_minimum: 0
+
+    variables:
+      shaft_speed_setpoint:
+        name: 设定轴转速
+        data_type: number
+        unit: rpm
+      shaft_speed_actual:
+        name: 实测轴转速
+        data_type: number
+        unit: rpm
+      shaft_speed_drop_alarm:
+        name: 轴转速突降告警
+        description: PLC 判定轴转速异常突降至零时触发
+        data_type: boolean
+
+    operations:
+      move_relative:
+        name: 相对运动
+        description: 从当前轴位置转过指定角度
+        inputs:
+          angle:
+            name: 相对转角
+            data_type: number
+            unit: deg
+            required: true

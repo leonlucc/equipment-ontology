@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate equipment ontology models using only Python's standard library."""
+"""Validate equipment ontology models with tbox.yaml and abox.pg."""
 import argparse
 import csv
 from decimal import Decimal, InvalidOperation
@@ -12,6 +12,13 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import sys
+
+if __package__:
+    from . import tbox as types_model, domain
+else:
+    import tbox as types_model
+    import domain
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = [
@@ -35,6 +42,15 @@ CATALOG = [
     ('ENGINE_UNAVAILABLE', 'Required rule engine is unavailable.'),
     ('ENGINE_EXECUTION_FAILED', 'Rule engine execution failed.'),
     ('EVALUATION_TIMEOUT', 'Rule evaluation exceeded the time limit.'),
+    ('INVALID_YAML', 'Invalid YAML syntax or scalar.'),
+    ('INVALID_SCHEMA', 'Invalid TBox structure.'),
+    ('UNKNOWN_PARENT', 'Unknown parent type.'),
+    ('MEMBER_CONFLICT', 'Incompatible member definitions.'),
+    ('INVALID_ATTRIBUTE', 'Invalid instance property or label.'),
+    ('INVALID_BINDING', 'Invalid variable binding.'),
+    ('DEPENDENCY_ERROR', 'Install requirements.txt or restore schema.'),
+    ('UNSUPPORTED_RULE', 'Domain rules could not be verified.'),
+    ('DOMAIN_CONSTRAINT', 'Domain constraint triggered.'),
 ]
 NUM = re.compile(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z')
 
@@ -296,7 +312,7 @@ def load(path, diags):
         return None, parser.s
 
 
-def inspect(rows, text, path, tbox, diags):
+def inspect_abox(rows, text, path, diags):
     nodes, edges = {}, set()
     for row in rows:
         obj, pos = row['id'], row['pos']
@@ -304,7 +320,7 @@ def inspect(rows, text, path, tbox, diags):
             emit(diags, n, reason, path, text, at, obj, sub)
         is_edge = row['direction'] is not None
         if is_edge:
-            if obj is None and not tbox:
+            if obj is None:
                 issue(7, 'ABox relationship has no native PG edge ID.')
             if obj is not None:
                 if obj in edges:
@@ -323,17 +339,10 @@ def inspect(rows, text, path, tbox, diags):
         if is_edge:
             if len(labels) != 1:
                 issue(10, 'Relationship must have exactly one semantic label.', 'INVALID_RELATION_LABEL_COUNT')
-            if tbox and labels != ['IS_A']:
-                issue(10, 'TBox relationships must use IS_A.', 'INVALID_TBOX_RELATION')
-            if not tbox and 'IS_A' in labels:
+            if 'IS_A' in labels:
                 issue(10, 'ABox must not declare inheritance.', 'INVALID_ABOX_DECLARATION')
-            if any(label in ('IS_A', 'CONTAINS') for label in labels) and row['direction'] != '->':
-                issue(10, 'IS_A and CONTAINS must be directed.', 'INVALID_RELATION_DIRECTION')
-        elif tbox:
-            if 'EquipmentType' not in labels:
-                issue(10, 'TBox type node lacks EquipmentType.', 'MISSING_EQUIPMENT_TYPE_LABEL')
-            if obj == 'EquipmentType':
-                issue(10, 'EquipmentType is a reserved type ID.', 'RESERVED_TYPE_ID')
+            if 'CONTAINS' in labels and row['direction'] != '->':
+                issue(10, 'CONTAINS must be directed.', 'INVALID_RELATION_DIRECTION')
         else:
             if 'EquipmentType' in labels:
                 issue(10, 'ABox must not declare type nodes.', 'INVALID_ABOX_DECLARATION')
@@ -341,7 +350,7 @@ def inspect(rows, text, path, tbox, diags):
                 issue(10, 'Equipment node lacks Equipment.', 'MISSING_EQUIPMENT_LABEL')
         for key, values, _ in row['properties']:
             for kind, raw, value_pos in values:
-                if kind == 'number' and not tbox:
+                if kind == 'number':
                     _, error = number(raw)
                     if error:
                         issue(11, f'Property {key!r} value {raw!r} cannot be mapped: {error}.', error, value_pos)
@@ -364,11 +373,10 @@ def facts(tbox, abox):
     out = []
     def fact(name, *args):
         out.append(f'{name}({",".join(atom(a) for a in args)}).')
-    for row in tbox:
-        if row['direction']:
-            fact('is_a', row['a'], row['b'])
-        else:
-            fact('equipment_type', row['id'])
+    for child, parents in tbox.parents.items():
+        fact('equipment_type', child)
+        for parent in parents:
+            fact('is_a', child, parent)
     for row in abox:
         edge = row['direction'] is not None
         if edge:
@@ -379,6 +387,8 @@ def facts(tbox, abox):
             for label, _ in row['labels']:
                 fact('has_type', row['id'], label)
         for key, values, _ in row['properties']:
+            if not edge and key.startswith('binding_'):
+                continue
             for kind, raw, _ in values:
                 value = number(raw)[0] if kind == 'number' else int(raw == 'true') if kind == 'boolean' else raw
                 fact(('relationship' if edge else 'equipment') + '_property_' + kind,
@@ -388,6 +398,13 @@ def facts(tbox, abox):
 
 def run_process(command, timeout, cwd):
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        if os.name == 'posix':
+            # Set limits in a fresh interpreter, avoiding preexec_fn in threaded callers.
+            command = [sys.executable, '-I', '-c',
+                       'import os,resource,sys;'
+                       'resource.setrlimit(resource.RLIMIT_FSIZE,(16777216,16777216));'
+                       'sys.platform.startswith("linux") and resource.setrlimit(resource.RLIMIT_DATA,(268435456,268435456));'
+                       'os.execvp(sys.argv[1],sys.argv[1:])', *command]
         process = subprocess.Popen(command, cwd=cwd, stdout=stdout, stderr=stderr,
                                    start_new_session=os.name == 'posix')
         try:
@@ -406,7 +423,8 @@ def run_process(command, timeout, cwd):
         return process.returncode, stderr.read(8192).decode('utf-8', 'replace')
 
 
-def evaluate(tbox, abox, engine, timeout, diags):
+def evaluate(tbox, abox, engine, timeout, diags, program=None, derived=None):
+    rules, constraints, outputs = program or ('', {}, [])
     executable = shutil.which(engine)
     if not executable:
         emit(diags, 18, f'Soufflé executable {engine!r} was not found.')
@@ -418,14 +436,14 @@ def evaluate(tbox, abox, engine, timeout, diags):
         probe = '.decl probe(v:unsigned)\nprobe(1) :- 1.0000000000000002 != 1.0.\n.output probe\n'
         (work / 'probe.dl').write_text(probe)
         try:
-            code, stderr = run_process([executable, '-D', str(work), str(work / 'probe.dl')], timeout, work)
+            code, stderr = run_process([executable, '--no-preprocessor', '-D', str(work), str(work / 'probe.dl')], timeout, work)
             output = work / 'probe.csv'
             if code or not output.is_file() or output.read_text().strip() != '1':
                 emit(diags, 18, 'Rule engine failed the binary64 numeric configuration probe. ' + stderr)
                 return False, []
             core = (ROOT / 'assets/core.dl').read_text(encoding='utf-8')
-            (work / 'model.dl').write_text(core + '\n' + facts(tbox, abox), encoding='utf-8')
-            code, stderr = run_process([executable, '-D', str(work), str(work / 'model.dl')], timeout, work)
+            (work / 'model.dl').write_text(core + '\n' + facts(tbox, abox) + '\n' + rules, encoding='utf-8')
+            code, stderr = run_process([executable, '--no-preprocessor', '-D', str(work), str(work / 'model.dl')], timeout, work)
             if code:
                 emit(diags, 19, f'Rule engine exited with status {code}. {stderr}')
                 return False, []
@@ -437,9 +455,18 @@ def evaluate(tbox, abox, engine, timeout, diags):
                             raise ValueError(f'Invalid {name} output row.')
                         constraint, obj = fields
                         index = next((i for i in range(12, 18) if CATALOG[i - 1][0] == constraint), None)
+                        if index is None and constraints.get(constraint) == name:
+                            results.append((29, obj, constraint, name))
+                            continue
                         if index is None or (name == 'warning') != (index == 17):
                             raise ValueError(f'Unexpected constraint {constraint!r}.')
-                        results.append((index, obj))
+                        results.append((index, obj, constraint, name))
+            tables = {}
+            for name in outputs:
+                with (work / f'{name}.csv').open(encoding='utf-8', newline='') as stream:
+                    tables[name] = list(csv.reader(stream, delimiter='\t', quoting=csv.QUOTE_NONE))
+            if derived is not None:
+                derived.update(tables)
             return True, sorted(set(results))
         except subprocess.TimeoutExpired:
             emit(diags, 20, f'Rule engine exceeded the {timeout:g}-second time limit.')
@@ -453,37 +480,69 @@ def validate(model, engine='souffle', timeout=30):
     diags = []
     checks = {'structure': 'not_run', 'mapping': 'not_run', 'public_rules': 'not_run',
               'domain_rules': 'not_applicable'}
-    tbox, tt = load(model / 'tbox.pg', diags)
+    yaml_path = model / 'tbox.yaml'
+    domain_path = model / 'tbox.dl'
+    present = os.path.lexists(domain_path)
+    program, derived, limitations = None, {}, []
+    tt, tbox = '', None
+    try:
+        tt = yaml_path.read_text(encoding='utf-8')
+        tbox = types_model.Model(tt, number, NUM)
+    except types_model.Invalid as exc:
+        emit(diags, exc.code, str(exc), yaml_path, tt, exc.pos, exc.obj,
+             str(exc) if exc.code == 11 else None)
+    except UnicodeError as exc:
+        emit(diags, 2, str(exc), yaml_path)
+    except OSError as exc:
+        emit(diags, 1, str(exc), yaml_path)
+    except ImportError as exc:
+        emit(diags, 27, str(exc), yaml_path)
+    except (ValueError, RecursionError) as exc:
+        emit(diags, 21, str(exc), yaml_path)
     abox, at = load(model / 'abox.pg', diags)
-    domain = model / 'tbox.dl'
-    domain_present = os.path.lexists(domain)
-    if domain_present:
-        checks['domain_rules'] = 'not_supported'
-    nodes = {}
+    if present:
+        checks['domain_rules'] = 'not_run'
+        try:
+            program = domain.prepare(domain_path.read_text(encoding='utf-8'),
+                                     (ROOT / 'assets/core.dl').read_text(encoding='utf-8'),
+                                     {entry[0] for entry in CATALOG[11:17]})
+        except (UnicodeError, OSError, ValueError, RecursionError) as exc:
+            checks['domain_rules'] = 'not_supported'
+            emit(diags, 28, str(exc), domain_path)
+            limitations.append('Domain rules were not checked or executed.')
     if tbox is not None and abox is not None:
-        nodes['tbox'] = inspect(tbox, tt, model / 'tbox.pg', True, diags)
-        nodes['abox'] = inspect(abox, at, model / 'abox.pg', False, diags)
+        nodes = inspect_abox(abox, at, model / 'abox.pg', diags)
+
+        def issue(n, reason, pos, obj, sub=None):
+            emit(diags, n, f'{sub}: {reason}' if sub else reason, model / 'abox.pg', at, pos, obj, sub)
+
+        tbox.check(abox, at, issue)
         checks['structure'] = 'completed'
         checks['mapping'] = 'completed'
     if not diags:
-        complete, results = evaluate(tbox, abox, engine, timeout, diags)
+        complete, results = evaluate(tbox, abox, engine, timeout, diags, program, derived)
         checks['public_rules'] = 'completed' if complete else 'failed'
-        for n, obj in results:
-            source = 'tbox' if n in (12, 13, 14) else 'abox'
-            row = nodes[source].get(obj)
-            emit(diags, n, f'Constraint {CATALOG[n - 1][0]} applies to object {obj!r}.',
-                 model / f'{source}.pg', tt if source == 'tbox' else at,
-                 row['pos'] if row else None, obj)
-    incomplete = domain_present or any(d['id'] in ('EO-001', 'EO-002', 'EO-018', 'EO-019', 'EO-020') for d in diags)
+        if program:
+            checks['domain_rules'] = checks['public_rules']
+        for n, obj, constraint, kind in results:
+            if n in (12, 13, 14):
+                path, text, pos = yaml_path, tt, tbox.marks.get(('types', obj))
+            else:
+                path, text, pos = model / 'abox.pg', at, nodes.get(obj, {}).get('pos')
+            emit(diags, n, f'Constraint {constraint} applies to object {obj!r}.',
+                 path, text, pos, obj)
+            if n == 29:
+                diags[-1].update(constraint_id=constraint, severity='warning' if kind == 'warning' else 'error')
+    incomplete = bool(limitations) or any(d['id'] in ('EO-001', 'EO-002', 'EO-018', 'EO-019', 'EO-020', 'EO-027') for d in diags)
     status = 'incomplete' if incomplete else 'failed' if any(d['severity'] == 'error' for d in diags) else 'passed'
-    return {'status': status, 'diagnostics': diags, 'checks': checks,
-            'limitations': ['Domain rules were not checked or executed.'] if domain_present else [],
-            'scope': 'Initial checks EO-001 through EO-020; engineering review is required.'}
+    return {'status': status, 'diagnostics': diags, 'checks': checks, 'derived': derived,
+            'limitations': limitations,
+            'scope': 'TBox 1.0; external bindings and engineering facts require review.'}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('model', type=Path, help='Directory containing tbox.pg and abox.pg')
+    parser.add_argument('model', type=Path, help='Directory containing tbox.yaml and abox.pg')
     parser.add_argument('--engine', default='souffle', help='Soufflé executable name or path')
     parser.add_argument('--timeout', type=float, default=30, help='Seconds per engine invocation (default: 30)')
     parser.add_argument('--format', choices=('json', 'text'), default='json')

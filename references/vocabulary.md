@@ -7,6 +7,7 @@
 | 类型 ID | 名称 | 类型 ID | 名称 |
 |---|---|---|---|
 | Motor | 电动机 | Generator | 发电机 |
+| StepperMotor | 步进电机 | HydraulicCylinder | 液压缸 |
 | Pump | 泵 | Valve | 阀门 |
 | Pipe | 管路 | Vessel | 容器 |
 | Actuator | 执行器 | Transformer | 变压器 |

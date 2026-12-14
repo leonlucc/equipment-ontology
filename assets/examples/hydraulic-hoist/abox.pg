@@ -1,8 +1,12 @@
-H01 :Equipment :HydraulicHoist name:"液压启闭机"
-M01 :Equipment :Motor name:"电动机" rated_power_kw:30
-P01 :Equipment :Pump name:"液压泵" rated_pressure_mpa:16 source_ref:"设备清册:第3页","技术手册:第12页"
+# 教学示例，设备参数及测点标识仅用于演示。
+H01 :Equipment :HydraulicHoist name:"液压启闭机" rated_lift_force:500 lift_height:4
+    binding_opening_setpoint:"K01.H01.open_sp" binding_opening_actual:"K01.H01.open_pv"
+    binding_fault_alarm:"K01.H01.fault"
+M01 :Equipment :Motor name:"电动机" rated_power:30
+P01 :Equipment :Pump name:"液压泵" rated_pressure:16 rated_flow:80
+    binding_outlet_pressure:"K01.P01.pressure" source_ref:"设备清册:第3页","技术手册:第12页"
 V01 :Equipment :Valve name:"换向阀"
-C01 :Equipment :HydraulicCylinder name:"液压缸"
+C01 :Equipment :HydraulicCylinder name:"液压缸" stroke:4000
 K01 :Equipment :Controller name:"控制器"
 S01 :Equipment :Sensor name:"网络传感器"
 
