@@ -46,4 +46,4 @@ node tests/example_browser.cjs /absolute/path/to/node_modules/playwright-core
 
 检查类型分支、物理组成折叠、专业筛选、一跳与二跳、返回全图以及窄屏筛选后的可见计数和页面异常。
 
-运行 `node tests/aggregate.cjs` 检查同类型串并联识别、分叉和环路排除、原始记录保留及展开。如需额外检验三峡启闭机的 47 节点示例，运行浏览器测试前将环境变量 `HOIST_EXAMPLE_HTML` 设为该模型生成的 HTML 路径。
+运行 `node tests/aggregate.cjs` 检查同类型串并联识别、分叉和环路排除、原始记录保留及展开。
