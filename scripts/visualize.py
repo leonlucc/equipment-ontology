@@ -148,7 +148,8 @@ def render(data):
     template = (ASSETS / 'viewer.html').read_text(encoding='utf-8')
     replacements = {'STYLE': (ASSETS / 'viewer.css').read_text(encoding='utf-8'),
                     'DATA': script_json(data), 'VENDOR': vendor.decode('utf-8'),
-                    'APP': (ASSETS / 'routing.js').read_text(encoding='utf-8') + '\n' + (ASSETS / 'viewer.js').read_text(encoding='utf-8')}
+                    'APP': '\n'.join((ASSETS / file).read_text(encoding='utf-8')
+                                     for file in ('routing.js', 'aggregate.js', 'viewer.js'))}
     # One pass: input strings containing a template marker must remain literal model data.
     import re
     return re.sub(r'@@(STYLE|DATA|VENDOR|APP)@@', lambda m: replacements[m[1]], template)

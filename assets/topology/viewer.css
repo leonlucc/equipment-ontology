@@ -59,3 +59,24 @@ body{grid-template-rows:auto minmax(0,1fr) auto}.actions{display:flex}.actions b
 .member-values dt{color:#6d8092}
 .member-values dd{margin:0;white-space:pre-line}
 .member .member{border:0;border-left:2px solid #c9e4de;margin-top:12px;padding:2px 0 2px 12px}
+.review-tools{display:flex;align-items:center;gap:6px;padding:5px 16px 8px;overflow:auto;white-space:nowrap;flex:none;border-bottom:1px solid #e4ebef}
+.review-tools strong{font-size:12px;color:#537182;margin-right:4px}
+.review-tools button{padding:6px 10px;font-size:12px}
+.review-tools button.active{background:#157a70;color:white}
+.review-tools button:disabled{opacity:.48;cursor:default}
+.review-tools[hidden],.review-tools:empty{display:none}
+.review-bar{display:flex;align-items:center;gap:8px;flex:none;white-space:nowrap;padding:7px 12px;border-bottom:1px solid #e4ebef;overflow:auto;container-type:inline-size}
+.review-bar[hidden],.review-bar #filter-menu{display:none}
+.review-bar .filters,.review-bar .review-tools{width:auto;min-height:0;padding:0;gap:4px;border:0;overflow:visible}
+.review-bar .filters:not([hidden])~.review-tools{padding-left:8px;border-left:1px solid #dce6ec}
+.review-bar button,.review-bar select{font:inherit;font-size:12px;line-height:16px;padding:6px 8px;min-height:28px}
+.review-bar select{background:#eff5f6;border:1px solid #deeaed;color:#236b65;border-radius:6px;cursor:pointer;max-width:145px}
+.review-bar .review-tools strong{max-width:110px;overflow:hidden;text-overflow:ellipsis}
+@container (max-width:850px){
+  .review-bar #filters{display:none}
+  .review-bar #filters:not([hidden])+#filter-menu{display:block}
+}
+@container (max-width:590px){
+  .review-bar .review-tools strong{display:none}
+  .review-bar button,.review-bar select{padding:5px 4px;font-size:11px;max-width:104px}
+}

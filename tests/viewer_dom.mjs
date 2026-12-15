@@ -27,12 +27,22 @@ window.cytoscape=options=>{
   instances.push(cy);return cy;
 };
 window.eval(fs.readFileSync(path.join(root,'assets/topology/routing.js'),'utf8'));
+window.eval(fs.readFileSync(path.join(root,'assets/topology/aggregate.js'),'utf8'));
 window.eval(fs.readFileSync(path.join(root,'assets/topology/viewer.js'),'utf8'));
 const doc=window.document,$=s=>doc.querySelector(s),all=s=>[...doc.querySelectorAll(s)];
 try {
   assert.equal(instances.length,1);const equipment=instances[0];
   assert.equal(equipment.nodes().length,7);assert.equal(equipment.edges().length,12);
   assert.ok(equipment.nodes().every(n=>n.width()===190));
+  const assembly=equipment.nodes('.assembly')[0];
+  assert.equal(assembly.data('badge'),'总成 6');
+  assert.ok(assembly.hasClass('open'));
+  const toggleAssembly=text=>all('#review-tools button').find(b=>b.textContent===text).click();
+  toggleAssembly('收起部件');
+  assert.equal(assembly.data('badge'),'总成 6');
+  assert.ok(!assembly.hasClass('open'));
+  toggleAssembly('展开部件');
+  assert.ok(assembly.hasClass('open'));
   const composition=equipment.edges().filter(e=>e.data('record').labels[0]==='CONTAINS');
   assert.ok(composition.every(e=>e.hasClass('route-directed')));
   assert.ok(composition.every(e=>e.data('routeSourceEndpoint')==='outside-to-node'&&e.data('routeTargetEndpoint')==='outside-to-node'));
@@ -89,6 +99,7 @@ try {
   $('#search').value='';$('#search').dispatchEvent(new window.Event('input'));
   $('[data-tab="type"]').click();assert.equal(instances.length,2);
   const types=instances[1];assert.equal(types.nodes().length,9);assert.equal(types.edges().length,8);assert.ok(types.nodes().every(n=>n.width()===230));
+  assert.ok(types.nodes().every(n=>n.height()===76&&decodeURIComponent(n.data('image')).includes('viewBox="0 0 230 76"')));
   assert.ok(types.edges().every(e=>e.style('curve-style')==='round-taxi'));
   all('[data-kind="type"]').find(b=>b.textContent.includes('HydraulicHoist')).click();
   for(const label of ['目标开度','实际开度','故障告警','设定开度','停止启闭','≤ 100'])

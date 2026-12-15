@@ -61,3 +61,17 @@ for(const r of native.values()){assert.equal(r.kind,'directed');assert.equal(r.s
 const mixed=[...directedEdges,edge('u','A','C')];
 assert.deepEqual(routeEdges(directedNodes,mixed).get('u'),routeEdges(directedNodes,[edge('u','A','C')]).get('u'),'Directed edges must not reserve undirected connection points');
 console.log('PASS: straight horizontal/vertical, rounded orthogonal in four quadrants, distinct parallel/reversed lanes, obstacle detours, self/overlap/congestion fallback, segment coordinate conversion, source immutability.');
+
+// The six branches between two headers must stay in their own layer gaps.
+{
+  const valves=Array.from({length:6},(_,i)=>n('v'+i,(i-2.5)*240,148,190,76));
+  const nodes=[n('upper',0,0,190,76),...valves,n('lower',0,296,190,76)];
+  const links=valves.flatMap(v=>[edge('a'+v.id,'upper',v.id),edge('b'+v.id,v.id,'lower')]);
+  const routes=routeEdges(nodes,links,148);
+  for(const [id,r] of routes){
+    orthogonal(r);
+    const top=id.startsWith('a')?38:186;
+    assert.ok(r.points.every(p=>p.y>=top&&p.y<=top+72));
+  }
+  assert.equal(new Set(valves.map(v=>routes.get('a'+v.id).sourceEndpoint)).size,6);
+}

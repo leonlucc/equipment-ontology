@@ -22,15 +22,19 @@
     <div class="toolbar">
       <button class="mobile-trigger" id="show-navigation" aria-controls="navigation" aria-expanded="false">☰ 列表</button>
       <div class="tabs" role="tablist" aria-label="模型视图">
-        <button class="tab active" data-tab="equipment" role="tab" aria-selected="true" id="equipment-tab" aria-controls="graph-panel">设备拓扑</button>
-        <button class="tab" data-tab="type" role="tab" aria-selected="false" id="type-tab" aria-controls="graph-panel">类型拓扑</button>
-        <button class="tab" data-tab="rules" role="tab" aria-selected="false" id="rules-tab" aria-controls="rules-panel">规则详情</button>
+        <button class="tab active" data-tab="equipment" role="tab" aria-selected="true" id="equipment-tab" aria-controls="graph-panel">设备视图</button>
+        <button class="tab" data-tab="type" role="tab" aria-selected="false" id="type-tab" aria-controls="graph-panel">类型视图</button>
+        <button class="tab" data-tab="rules" role="tab" aria-selected="false" id="rules-tab" aria-controls="rules-panel">规则视图</button>
       </div>
       <input class="search" id="search" type="search" placeholder="⌕ 搜索设备、类型或关系 ID" aria-label="搜索模型">
       <div class="view-tools"><button id="relayout">↻ 自动布局</button><button id="fit-graph">⊡ 适配画布</button></div>
       <button class="mobile-trigger detail-trigger" id="show-details" aria-controls="details" aria-expanded="false">详情</button>
     </div>
+    <div class="review-bar" id="review-bar" role="toolbar" aria-label="筛选与审核">
     <div class="filters" id="filters" aria-label="关系筛选"></div>
+    <select id="filter-menu" aria-label="关系筛选"></select>
+    <div class="review-tools" id="review-tools" aria-label="分支与局部审核"></div>
+    </div>
     <div class="search-result" id="search-result" role="status" hidden></div>
     <section class="graph" id="graph-panel" role="tabpanel" aria-labelledby="equipment-tab">
       <div id="cy" aria-label="可缩放和拖动的拓扑画布"></div>

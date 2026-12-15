@@ -44,15 +44,37 @@
   };
   const typeColors = {Equipment:'#7b8c9f',Motor:'#8293a3',Pump:'#188b7c',Valve:'#4298c7',Actuator:'#529ea2',HydraulicCylinder:'#4298c7',Controller:'#9b78c2',Sensor:'#9b78c2',HydraulicHoist:'#688a90'};
   const xml = value => String(value).replace(/[<>&"']/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));
-  function nodeImage(item, scope) {
+  const nodeHeight=76;
+  const badgeColors={
+    assembly:['#ffffff','#08776a'],
+    open:['#07695e','#e1f5ef','#54a798'],
+    series:['#974b0b','#fff0dc'],
+    parallel:['#315ba3','#e5efff'],
+    subtypes:['#137969','#e0f4ef']
+  };
+  // Use node-local coordinates so the top and right edges stay flush at every zoom.
+  function badgeImage(width,label,kind){
+    if(!label)return '';
+    const [ink,fill,stroke]=badgeColors[kind], inset=stroke?0.5:0;
+    const w=52+8*(label.split(' ')[1].length-1);
+    return `<g transform="translate(${width-w} 0)">
+      <rect x="${inset}" y="${inset}" width="${w-2*inset}" height="${19-2*inset}" rx="${8-inset}" fill="${fill}" stroke="${stroke||'none'}"/>
+      <text x="${w/2}" y="14" text-anchor="middle" font-size="13" font-weight="bold" fill="${ink}">${xml(label)}</text>
+    </g>`;
+  }
+  function nodeImage(item, scope, badge='', kind='') {
     const type = scope === 'tbox' ? item.id : item.labels.find(t => t !== 'Equipment') || 'Equipment';
-    const known=Object.prototype.hasOwnProperty.call(glyphs,type)?type:'Equipment';
+    const known=Object.hasOwn(glyphs,type)?type:
+      Object.keys(glyphs).find(k=>k!=='Equipment'&&typeFamily(k).has(type))||'Equipment';
     const color = typeColors[known];
     const path = glyphs[known];
-    const title = xml(name(item)), identifier = xml(item.id),width=scope==='abox'?190:230,iconX=scope==='abox'?10:14,iconSize=scope==='abox'?30:34,textX=scope==='abox'?52:62,textWidth=width-textX-12;
-    const fitted=(value,size)=>Array.from(value.replace(/&[^;]+;/g,'x')).reduce((sum,c)=>sum+(c.charCodeAt(0)>255?size:size*.56),0)>textWidth;
-    const text = (x,y,value,size,color) => `<text x="${x}" y="${y}" font-size="${size}" fill="${color}"${fitted(value,size) ? ` textLength="${textWidth}" lengthAdjust="spacingAndGlyphs"` : ''}>${value}</text>`;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="76" viewBox="0 0 ${width} 76"><g font-family="-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif"><rect x="${iconX}" y="${(76-iconSize)/2}" width="${iconSize}" height="${iconSize}" rx="8" fill="${color}"/><g transform="translate(${iconX+(iconSize-24)/2} 26)" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></g>${text(textX,29,identifier,10.5,'#8295a3')}${text(textX,52,title,scope==='abox'?15:16,'#2b4658')}</g></svg>`;
+    const title = xml(name(item)), identifier = xml(item.members?item.kind+'分组':item.id),width=scope==='abox'?190:230,iconX=scope==='abox'?10:14,iconSize=scope==='abox'?30:34,textX=scope==='abox'?52:62,textWidth=width-textX-12;
+    const text = (x,y,value,size,color) => {
+      const units=Array.from(value.replace(/&[^;]+;/g,'x')).reduce((sum,c)=>sum+(c.charCodeAt(0)>255?1:.58),0);
+      const fontSize=Math.min(size,textWidth/Math.max(1,units));
+      return `<text x="${x}" y="${y}" font-size="${fontSize}" fill="${color}">${value}</text>`;
+    };
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${nodeHeight}" viewBox="0 0 ${width} ${nodeHeight}"><g font-family="-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif"><rect x="${iconX}" y="${(nodeHeight-iconSize)/2}" width="${iconSize}" height="${iconSize}" rx="8" fill="${color}"/><g transform="translate(${iconX+(iconSize-24)/2} ${(nodeHeight-24)/2})" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></g>${text(textX,29,identifier,10.5,'#8295a3')}${text(textX,52,title,scope==='abox'?15:16,'#2b4658')}${badgeImage(width,badge,kind)}</g></svg>`;
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
   let tab = 'equipment', filter = 'all', cy = null;
@@ -133,7 +155,17 @@
     $('#properties-title').textContent = device ? '静态属性' : item.effective ? '类型定义' : '属性';
     for (const label of item.labels) $('#object-badges').append(make('span','badge',label));
     const properties = $('#object-properties');
-    if (isEdge) {
+    if(item.links){
+      $('#object-name').textContent=item.members?name(item):'聚合连线';
+      $('#detail-title').textContent=item.members?'聚合详情':'聚合连线';
+      $('#object-id').textContent=item.members?item.kind+' '+item.members.length:'仅用于展示';
+      $('#properties-title').textContent=item.members?'成员设备':'原始关系';
+      if(item.members){
+        for(const member of item.members)properties.append(property(member.id,'',name(member)));
+        properties.append(make('h4','','原始关系'));
+      }
+      for(const link of item.links)properties.append(property(link.id,'',link.a+(link.directed?' → ':' — ')+link.b));
+    }else if (isEdge) {
       properties.append(property('第一端点','a',item.a),property('第二端点','b',item.b),property('方向','direction',item.directed ? '->' : '--'));
     }
     if (item.implicit !== undefined) properties.append(property('继承方式','extends',item.implicit ? '默认继承' : '显式继承'));
@@ -149,7 +181,7 @@
       if (p.variable || (item.effective && p.key === 'name')) continue;
       appendProperty(p);
     }
-    if (device) {
+    if (device&&!item.links) {
       if (!properties.childElementCount) properties.append(make('p','empty-list','无静态属性'));
       const bindings = item.properties.filter(p => p.variable);
       if (bindings.length) {
@@ -162,7 +194,7 @@
       showDefinitions(properties,item);
     }
     if (!properties.childElementCount) properties.append(make('p','empty-list','无记录属性'));
-    if (selected[tab] !== undefined) selected[tab] = item.key;
+    selected[tab] = item.key;reviewTools();
     all('.list-row').forEach(row => {
       const active = row.dataset.key === item.key;
       row.classList.toggle('active',active); row.setAttribute('aria-pressed',String(active));
@@ -170,7 +202,7 @@
     if (cy) {cy.$(':selected').unselect(); const element = cy.getElementById(item.key); if (element.length) element.select();}
   }
   function showRule(group) {
-    resetDetails('规则详情',group.id,group.predicate,'ƒ'); $('#properties-title').textContent = '规则要素';
+    resetDetails('规则视图',group.id,group.predicate,'ƒ'); $('#properties-title').textContent = '规则要素';
     const props = $('#object-properties');
     props.append(property('输出谓词','head',group.predicate));
     const heads = [...new Set(group.clauses.map(c => c.head.text))];
@@ -189,12 +221,8 @@
   }
   // Flat, cycle-safe hierarchy rows; a multi-parent object can appear in each parent branch.
   function treeRows(kind) {
-    const scope = kind === 'type' ? 'tbox' : 'abox', g = model[scope];
-    const children = new Map(g.nodes.map(n => [n.id,[]])), parents = new Set();
-    for (const e of g.edges) if (scope === 'tbox' || e.labels[0] === 'CONTAINS') {
-      const parent = scope === 'tbox' ? e.b : e.a, child = scope === 'tbox' ? e.a : e.b;
-      if (children.has(parent) && children.has(child)) {children.get(parent).push(child); parents.add(child);}
-    }
+    const scope = kind === 'type' ? 'tbox' : 'abox';
+    const {children,roots}=trees[kind];
     const result = [];
     function visit(id) {
       const stack = [{id,depth:0,path:new Set()}];
@@ -206,12 +234,7 @@
         for (const child of [...children.get(n.id)].reverse()) stack.push({id:child,depth:n.depth+1,path});
       }
     }
-    for (const n of g.nodes) if (!parents.has(n.id)) visit(n.id);
-    // A closed cycle has no roots; include it rather than dropping the component.
-    const reachable = new Set();
-    const walk = roots => {const stack=[...roots];while(stack.length){const id=stack.pop();if(reachable.has(id))continue;reachable.add(id);stack.push(...children.get(id));}};
-    walk(g.nodes.filter(n => !parents.has(n.id)).map(n => n.id));
-    for (const n of g.nodes) if (!reachable.has(n.id)) {visit(n.id);walk([n.id]);}
+    for(const root of roots)visit(root);
     return result;
   }
   function renderLists() {
@@ -234,7 +257,12 @@
           b.addEventListener('keydown', e => {if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {e.preventDefault();const close=e.key==='ArrowLeft';if(close)collapsed[kind].add(node.id);else collapsed[kind].delete(node.id);renderLists();}});
         }
         b.append(make('span','row-name',name(node)),make('span','identifier',node.id));
-        b.onclick = () => {showObject(node,scope); if(cy){cy.animate({center:{eles:cy.getElementById(node.key)},duration:180});}closeDrawers();};
+        b.onclick = () => {if(cy?.getElementById(node.key).hasClass('filtered')){
+          folded[kind].clear();
+          if(kind==='equipment'){resetGroups();filter='all';focusId=null;renderFilters();}
+          filterGraph();search();
+        }
+        showObject(node,scope); if(cy){cy.animate({center:{eles:cy.getElementById(node.key)},duration:180});}closeDrawers();};
         container.append(b);
       }
       if (!container.children.length) container.append(make('p','empty-list',model.graph_available ? '无记录' : '模型结构不可用'));
@@ -255,7 +283,7 @@
   }
   function renderRules() {
     const pane=$('#rules-panel'); pane.replaceChildren();
-    const heading=make('div','rules-heading'), left=make('div');left.append(make('h2','','规则详情'));
+    const heading=make('div','rules-heading'), left=make('div');left.append(make('h2','','规则视图'));
     left.append(make('p','',model.rules.count === null ? '规则条数未统计' : `${model.rules.groups.length} 个规则分组 · ${model.rules.count} 条规则子句`));heading.append(left);pane.append(heading);
     if (!model.rules.supported) {
       const raw=make('div','rule-card raw-rule');raw.append(make('p','',model.rules.reason),make('pre','',model.rules.source));pane.append(raw);return;
@@ -287,33 +315,173 @@
       pane.append(card);
     }
   }
-  // A finite layered fallback handles cycles, forests and multi-parent DAGs without changing edges.
-  function layeredPositions(g, type) {
-    const children=new Map(g.nodes.map(n=>[n.id,[]])),degree=new Map(g.nodes.map(n=>[n.id,0])),depth=new Map(g.nodes.map(n=>[n.id,0]));
-    for(const e of g.edges)if(type||e.labels[0]==='CONTAINS'){
-      const p=type?e.b:e.a,c=type?e.a:e.b;if(!children.has(p)||!children.has(c))continue;children.get(p).push(c);degree.set(c,degree.get(c)+1);
+  // Fold only the display graph. A shared child survives through any open parent.
+  function hierarchy(kind) {
+    const g=graphFor(kind), children=new Map(g.nodes.map(n=>[n.id,[]])), parents=new Set();
+    for(const e of g.edges) if(kind==='type'||e.labels[0]==='CONTAINS'){
+      const [p,c]=kind==='type'?[e.b,e.a]:[e.a,e.b];
+      if(children.has(p)&&children.has(c)){children.get(p).push(c);parents.add(c);}
     }
-    const queue=g.nodes.filter(n=>degree.get(n.id)===0).map(n=>n.id),done=new Set();
-    for(let i=0;i<queue.length;i++){const p=queue[i];if(done.has(p))continue;done.add(p);for(const c of children.get(p)){depth.set(c,Math.max(depth.get(c),depth.get(p)+1));degree.set(c,degree.get(c)-1);if(degree.get(c)===0)queue.push(c);}}
-    const tiers=new Map();for(const n of g.nodes){const d=depth.get(n.id);if(!tiers.has(d))tiers.set(d,[]);tiers.get(d).push(n);}
-    const result=new Map();let row=0;const columns=window.innerWidth<=760?2:4;
-    for(const d of [...tiers.keys()].sort((a,b)=>a-b)){const nodes=tiers.get(d);for(let i=0;i<nodes.length;i++){const count=Math.min(columns,nodes.length-Math.floor(i/columns)*columns);result.set(nodes[i].key,{x:((i%columns)-(count-1)/2)*310,y:(row+Math.floor(i/columns))*170});}row+=Math.ceil(nodes.length/columns);}
-    return result;
+    const roots=g.nodes.map(n=>n.id).filter(id=>!parents.has(id));
+    function walk(closed, seeds=roots, seen=new Set()){
+      const queue=[...seeds];
+      for(let i=0;i<queue.length;i++){
+        const id=queue[i];
+        if(seen.has(id))continue;
+        seen.add(id);
+        if(!closed.has(id))queue.push(...(children.get(id)||[]));
+      }
+      return seen;
+    }
+    const reached=walk(new Set());
+    for(const id of children.keys())if(!reached.has(id)){roots.push(id);walk(new Set(),[id],reached);}
+    return {children,roots,walk};
+  }
+  const trees={equipment:hierarchy('equipment'),type:hierarchy('type')};
+  const families=new Map();
+  function typeFamily(id){
+    if(!families.has(id))families.set(id,trees.type.walk(new Set(),[id]));
+    return families.get(id);
+  }
+  const branches=kind=>[...trees[kind].children].filter(([,v])=>v.length).map(([k])=>k);
+  const connected=new Set(model.abox.edges.filter(e=>e.labels[0]!=='CONTAINS').flatMap(e=>[e.a,e.b]));
+  let grouping='';
+  const expandedGroups=new Set();
+  const defaultFolds=()=>new Set(branches('equipment').filter(id=>trees.equipment.children.get(id).every(c=>!connected.has(c)&&!trees.equipment.children.get(c).length)));
+  const folded={
+    equipment:defaultFolds(),
+    type:new Set(branches('type').filter(id=>!trees.type.roots.includes(id)))
+  };
+  let focusId=null,hops=1,previousFolds=null;
+  function focusOn(id,distance){
+    resetGroups();
+    if(focusId===null)previousFolds=new Set(folded.equipment);
+    focusId=id;hops=distance;folded.equipment.clear();
+  }
+  function visibleGraph(){
+    const g=graphFor(tab), types=tab==='type', subset=!types&&filter!=='all';
+    let ids=trees[tab].walk(folded[tab]);
+    let edges=g.edges.filter(e=>{
+      if(!ids.has(e.a)||!ids.has(e.b)||(subset&&e.labels[0]!==filter))return false;
+      if(types||e.labels[0]==='CONTAINS')return !folded[tab].has(types?e.b:e.a);
+      return true;
+    });
+    if(subset){
+      ids=new Set(edges.flatMap(e=>[e.a,e.b]));
+      if(filter==='CONTAINS')for(const id of trees.equipment.roots)if(trees.equipment.children.get(id).length)ids.add(id);
+    }
+    if(!types&&focusId!==null){
+      let near=new Set([focusId]);
+      for(let i=0;i<hops;i++){
+        const next=new Set(near);
+        for(const e of edges)if(near.has(e.a)||near.has(e.b)){next.add(e.a);next.add(e.b);}
+        near=next;
+      }
+      ids=near;edges=edges.filter(e=>ids.has(e.a)&&ids.has(e.b));
+    }
+    return {nodes:g.nodes.filter(n=>ids.has(n.id)),edges};
+  }
+
+  // Place each parent midway between its outer children. Use longest path
+  // ranks for multiple inheritance, keeping every original cross-link.
+  function typePositions(g){
+    const ids=g.nodes.map(n=>n.id), degree=new Map(ids.map(id=>[id,0]));
+    const kids=new Map(ids.map(id=>[id,[]])), rank=new Map(ids.map(id=>[id,0]));
+    for(const {a,b} of g.edges){kids.get(b).push(a);degree.set(a,degree.get(a)+1);}
+    const queue=ids.filter(id=>!degree.get(id)), parent=new Map();
+    for(let i=0;i<queue.length;i++){
+      const p=queue[i];
+      for(const c of kids.get(p)){
+        if(rank.get(c)<=rank.get(p)){rank.set(c,rank.get(p)+1);parent.set(c,p);}
+        degree.set(c,degree.get(c)-1);
+        if(!degree.get(c))queue.push(c);
+      }
+    }
+    // Keep invalid cyclic input inspectable.
+    for(const id of ids)if(degree.get(id))parent.delete(id);
+    const pos=new Map(), stack=ids.filter(id=>!parent.has(id)).reverse().map(id=>[id,false]);
+    let row=0;
+    while(stack.length){
+      const [id,done]=stack.pop(), children=kids.get(id).filter(c=>parent.get(c)===id);
+      if(!done&&children.length){
+        stack.push([id,true]);
+        for(const c of children.reverse())stack.push([c,false]);
+      }else{
+        const y=children.length?(pos.get(children[0]).y+pos.get(children.at(-1)).y)/2:row++*(nodeHeight+20);
+        pos.set(id,{x:rank.get(id)*310,y});
+      }
+    }
+    return pos;
+  }
+
+  // Separate connected components, then rank by distance from supply,
+  // controller, assembly or pipe. Ranks never imply flow direction.
+  const layerGap=148;
+  function equipmentPositions(g){
+    const order=new Map(g.nodes.map((n,i)=>[n.id,i]));
+    const adj=new Map(g.nodes.map(n=>[n.id,new Set()]));
+    for(const {a,b} of g.edges){adj.get(a).add(b);adj.get(b).add(a);}
+    const pos=new Map(), seen=new Set(), singles=[], blocks=[];
+    for(const id of adj.keys()){
+      if(seen.has(id))continue;
+      const group=[id];seen.add(id);
+      for(const p of group)for(const c of adj.get(p))if(!seen.has(c)){seen.add(c);group.push(c);}
+      if(group.length===1){singles.push(id);continue;}
+      const hasType=(key,type)=>nodeMaps.abox.get(key)?.labels.some(t=>typeFamily(type).has(t));
+      const roots=group.filter(k=>trees.equipment.roots.includes(k)&&trees.equipment.children.get(k).length);
+      const controls=group.filter(k=>hasType(k,'PowerSupply')||hasType(k,'Controller'));
+      const pipes=group.filter(k=>hasType(k,'Pipe')).sort((a,b)=>order.get(a)-order.get(b));
+      const start=focusId!==null?[focusId]:filter==='CONTAINS'?roots:
+        roots.length===1&&trees.equipment.children.get(roots[0]).length===group.length-1?roots:
+        controls.length?controls:pipes.slice(0,1);
+      if(!start.length||start.length===group.length)start.splice(0,start.length,group[0]);
+      const rows=[start], used=new Set(start);
+      for(const row of rows){
+        const next=[];
+        for(const p of row)for(const c of adj.get(p))if(!used.has(c)){used.add(c);next.push(c);}
+        if(next.length)rows.push(next);
+      }
+      blocks.push(rows);
+    }
+    // Pack small independent branches side by side and reserve the last rows for isolates.
+    const width=rows=>Math.max(...rows.map(r=>r.length));
+    const columns=Math.max(4,Math.ceil(Math.sqrt(g.nodes.length)),...blocks.map(width));
+    let y=0,band=[],span=0;
+    function flush(){
+      let x=-span/2,height=0;
+      for(const rows of band){
+        const w=width(rows);
+        rows.forEach((row,i)=>row.forEach((id,j)=>pos.set(id,{x:240*(x+(w-row.length+1)/2+j),y:y+i*layerGap})));
+        height=Math.max(height,rows.length);x+=w+0.4;
+      }
+      y+=height*layerGap+40;span=0;band=[];
+    }
+    for(const rows of blocks){
+      if(span&&span+0.4+width(rows)>columns)flush();
+      span+=width(rows)+(span?0.4:0);band.push(rows);
+    }
+    if(band.length)flush();
+    for(let i=0;i<singles.length;i+=columns){
+      const row=singles.slice(i,i+columns);
+      row.forEach((id,j)=>pos.set(id,{x:(j-(row.length-1)/2)*240,y}));y+=104;
+    }
+    return pos;
   }
   function elements(scope) {
-    const g=model[scope], positions=layeredPositions(g,scope==='tbox');
-    return g.nodes.map(n=>({data:{id:n.key,record:n,scope,image:nodeImage(n,scope)},position:positions.get(n.key)})).concat(g.edges.map(e=>({data:{id:e.key,source:idKey(e.source.file,e.a),target:idKey(e.source.file,e.b),record:e,scope,relation:e.labels[0],caption:[e.id,...vals(e,'name')].filter(x=>x!==null&&x!=='').join(' · '),portA:vals(e,'port_a').join(', '),portB:vals(e,'port_b').join(', ')}})));
+    const g=model[scope];
+    return g.nodes.map(n=>({data:{id:n.key,record:n,scope,image:nodeImage(n,scope),badge:""}})).concat(g.edges.map(e=>({data:{id:e.key,source:idKey(e.source.file,e.a),target:idKey(e.source.file,e.b),record:e,scope,relation:e.labels[0],caption:[e.id,...vals(e,'name')].filter(x=>x!==null&&x!=='').join(' · '),portA:vals(e,'port_a').join(', '),portB:vals(e,'port_b').join(', ')}})));
   }
   const edgeColor=e=>relationStyles[e.data('relation')]?.color || '#8296a3';
   const styles=[
-    {selector:'node',style:{shape:'round-rectangle',width:e=>e.data('scope')==='abox'?190:230,height:76,'background-color':'#fff','border-color':'#dce4eb','border-width':1.2,'background-image':'data(image)','background-fit':'contain','background-width':'100%','background-height':'100%','background-image-containment':'inside','overlay-opacity':0}},
+    {selector:'node',style:{shape:'round-rectangle',width:e=>e.data('scope')==='abox'?190:230,height:nodeHeight,'background-color':'#fff','border-color':'#dce4eb','border-width':1.2,'background-image':'data(image)','background-fit':'contain','background-width':'100%','background-height':'100%','background-image-containment':'inside','overlay-opacity':0}},
     {selector:'edge',style:{'curve-style':'bezier','control-point-step-size':66,width:2,'line-color':edgeColor,'target-arrow-color':edgeColor,'target-arrow-shape':e=>e.data('record').directed?'triangle':'none','arrow-scale':0.8,'line-style':e=>e.data('relation')==='CONTAINS'?'dashed':'solid',label:'data(caption)','font-size':11,color:edgeColor,'text-background-color':'#f9fbfc','text-background-opacity':0.95,'text-background-padding':4,'text-background-shape':'round-rectangle','source-label':'data(portA)','target-label':'data(portB)','source-text-offset':20,'target-text-offset':20,'source-text-margin-x':e=>e.data('routePortX')||0,'target-text-margin-x':e=>e.data('routePortX')||0,'source-text-margin-y':e=>e.data('routePortY')??13,'target-text-margin-y':e=>e.data('routePortY')??13,'text-margin-x':e=>e.data('routeLabelX')||0,'text-margin-y':e=>e.data('routeLabelY')??-8,'overlay-opacity':0}},
-    {selector:'edge[relation="IS_A"]',style:{'curve-style':'round-taxi','taxi-direction':'vertical','taxi-turn':'50%','taxi-radius':12,'taxi-turn-min-distance':18}},
+    {selector:'edge[relation="IS_A"]',style:{'curve-style':'round-taxi','taxi-direction':'horizontal','taxi-turn':'50%','taxi-radius':12,'taxi-turn-min-distance':18}},
     {selector:'edge.route-directed',style:{'curve-style':e=>e.data('routeDirectedStyle')||'round-taxi','source-endpoint':'outside-to-node','target-endpoint':'outside-to-node','taxi-direction':'vertical','taxi-radius':12}},
     {selector:'edge.route-straight',style:{'curve-style':'straight','source-endpoint':e=>e.data('routeSourceEndpoint')||'outside-to-node','target-endpoint':e=>e.data('routeTargetEndpoint')||'outside-to-node'}},
     {selector:'edge.route-orthogonal',style:{'curve-style':'round-segments','edge-distances':'endpoints','source-endpoint':e=>e.data('routeSourceEndpoint')||'outside-to-node','target-endpoint':e=>e.data('routeTargetEndpoint')||'outside-to-node','segment-weights':e=>(e.data('routeWeights')||[0.5]).map(n=>Number(n.toFixed(8))).join(' '),'segment-distances':e=>(e.data('routeDistances')||[0]).map(n=>Number(n.toFixed(8))).join(' '),'segment-radii':12}},
     {selector:'edge.route-arc',style:{'curve-style':'unbundled-bezier','edge-distances':'endpoints','source-endpoint':e=>e.data('routeSourceEndpoint')||'outside-to-node','target-endpoint':e=>e.data('routeTargetEndpoint')||'outside-to-node','control-point-distances':e=>e.data('routeCurveDistance')||26,'control-point-weights':0.5}},
     {selector:'edge.route-curve',style:{'curve-style':'unbundled-bezier','edge-distances':'endpoints','source-endpoint':e=>e.data('routeSourceEndpoint')||'outside-to-node','target-endpoint':e=>e.data('routeTargetEndpoint')||'outside-to-node','control-point-distances':e=>e.data('routeCurveDistance')||66,'control-point-weights':0.5,'loop-direction':e=>(e.data('routeLoopDirection')||30)+'deg'}},
+    {selector:'edge.compact:unselected',style:{label:'','source-label':'','target-label':''}},
     {selector:'node:selected',style:{'border-color':'#188b7c','border-width':3}},
     {selector:'edge:selected',style:{width:4,'text-outline-color':'#fff','text-outline-width':2}},
     {selector:'.filtered',style:{display:'none'}},
@@ -323,10 +491,10 @@
   ];
   function routeEquipment(graph) {
     if(graph.data('view')!=='equipment')return;
-    const nodes=graph.nodes().map(n=>({id:n.id(),...n.position(),width:n.outerWidth(),height:n.outerHeight()}));
-    const edges=graph.edges().map(e=>({id:e.id(),source:e.source().id(),target:e.target().id(),directed:e.data('record').directed}));
-    const routes=EquipmentRouting.routeEdges(nodes,edges);
-    graph.batch(()=>{graph.edges().forEach(e=>{const route=routes.get(e.id());e.data({routeDirectedStyle:route.directedStyle||'round-taxi',routeWeights:route.weights||[0.5],routeDistances:route.distances||[0],routeCurveDistance:route.curveDistance||66,routeLoopDirection:route.loopDirection||30,routeSourceEndpoint:route.sourceEndpoint||'outside-to-node',routeTargetEndpoint:route.targetEndpoint||'outside-to-node',routeLabelX:route.labelX||0,routeLabelY:route.labelY??-8,routePortX:route.portX||0,routePortY:route.portY??13});e.removeClass('route-straight route-orthogonal route-arc route-curve route-directed').addClass('route-'+route.kind);});});
+    const nodes=graph.nodes().not('.filtered').map(n=>({id:n.id(),...n.position(),width:n.outerWidth(),height:n.outerHeight()}));
+    const edges=graph.edges().not('.filtered').map(e=>({id:e.id(),source:e.source().id(),target:e.target().id(),directed:e.data('record').directed}));
+    const routes=EquipmentRouting.routeEdges(nodes,edges,layerGap);
+    graph.batch(()=>{graph.edges().not('.filtered').forEach(e=>{const route=routes.get(e.id());e.data({routeDirectedStyle:route.directedStyle||'round-taxi',routeWeights:route.weights||[0.5],routeDistances:route.distances||[0],routeCurveDistance:route.curveDistance||66,routeLoopDirection:route.loopDirection||30,routeSourceEndpoint:route.sourceEndpoint||'outside-to-node',routeTargetEndpoint:route.targetEndpoint||'outside-to-node',routeLabelX:route.labelX||0,routeLabelY:route.labelY??-8,routePortX:route.portX||0,routePortY:route.portY??13});e.removeClass('route-straight route-orthogonal route-arc route-curve route-directed').addClass('route-'+route.kind);});});
   }
   function mountGraph() {
     if(cy){graphs.set(cy.data('view'),cy);cy.unmount();}
@@ -340,25 +508,175 @@
       const graph=cy;let routingFrame=null;
       graph.on('position','node',()=>{if(routingFrame!==null)return;routingFrame=requestAnimationFrame(()=>{routingFrame=null;if(!graph.destroyed())routeEquipment(graph);});});
       graph.on('layoutstop',()=>routeEquipment(graph));
+      cy.on('dbltap','node',event=>{
+        const id=event.target.data('record').id;
+        if(event.target.data('record').members){expandGroup(event.target.data('record'));closeDrawers();return;}
+        if(scope==='abox'){focusOn(id,1);}
+        else if(folded.type.has(id))folded.type.delete(id);
+        else if(trees.type.children.get(id).length)folded.type.add(id);
+        closeDrawers();filterGraph();search();
+      });
       cy.on('tap','node',event=>{showObject(event.target.data('record'),scope);if(innerWidth<=1250)openDrawer('#details','details-open',$('#show-details'));});
       cy.on('tap','edge',event=>{showObject(event.target.data('record'),scope,true);if(innerWidth<=1250)openDrawer('#details','details-open',$('#show-details'));});
     }
-    cy.resize();routeEquipment(cy);filterGraph();fit();
-    const record=graphFor(tab).nodes.find(n=>n.key===selected[tab])||graphFor(tab).nodes[0];if(record)showObject(record,scope);
+    filterGraph();
+    const current=selected[tab]&&cy.getElementById(selected[tab]);if(current?.length)showObject(current.data('record'),scope,current.isEdge());
   }
   function fit() {if(cy && !$('#graph-panel').hidden && cy.elements().not('.filtered').length){cy.fit(cy.elements().not('.filtered'),Math.min(55,cy.width()*0.08));if(cy.zoom()>1)cy.zoom({level:1,renderedPosition:{x:cy.width()/2,y:cy.height()/2}});}}
-  function filterGraph() {
+  function resetGroups(){
+    grouping='';expandedGroups.clear();
+  }
+  function expandGroup(group){
+    expandedGroups.add(group.key);
+    if(cy.nodes('.projection').length===1)resetGroups();
+    selected.equipment=group.members[0].key;
+    filterGraph();
+    showObject(group.members[0],'abox');search();
+  }
+  function aggregateMenu(bar){
+    const menu=make('select');
+    menu.setAttribute('aria-label','聚合方式');
+    for(const [value,text] of [['','聚合方式'],['总成','折叠总成'],['串联','同类型串联'],['并联','同类型并联'],['open','全部展开']]){
+      const option=make('option','',text);option.value=value;
+      option.disabled=!value||(value==='总成'&&!branches('equipment').length);
+      menu.append(option);
+    }
+    menu.value=grouping;
+    menu.onchange=()=>{
+      const mode=menu.value;
+      const prior={folds:folded.equipment,focusId,grouping,expanded:[...expandedGroups]};
+      folded.equipment=new Set();
+      resetGroups();focusId=null;
+      if(mode==='总成'){
+        folded.equipment=new Set(branches('equipment'));filter='all';renderFilters();
+      }else if(mode!=='open'){
+        grouping=mode;
+        // A valve with a hidden pilot is eligible only when the pilot has no other links.
+        if(filter==='all')folded.equipment=defaultFolds();
+        if(!EquipmentAggregation.groups(visibleGraph(),mode).length){
+          toast('当前视图没有符合条件的同类型'+mode+'设备');
+          folded.equipment=prior.folds;focusId=prior.focusId;grouping=prior.grouping;
+          prior.expanded.forEach(key=>expandedGroups.add(key));
+          menu.value=grouping;
+          return;
+        }
+      }
+      filterGraph();search();
+    };
+    bar.append(menu);
+  }
+  function reviewTools(){
+    const bar=$('#review-tools'), types=tab==='type';
+    bar.replaceChildren();
+    const item=cy?.getElementById(selected[tab]||'')?.data('record');
+    function button(text,action,disabled=false,active=false){
+      const b=make('button',active?'active':'',text);
+      b.disabled=disabled;b.onclick=()=>{action();filterGraph();search();};bar.append(b);
+    }
+    if(!types){
+      const target=focusId??(item&&!item.links&&item.a===undefined?item.id:null);
+      if(focusId!==null)bar.append(make('strong','','聚焦 '+focusId));
+      for(const distance of [1,2])button(distance===1?'一跳':'二跳',()=>{
+        focusOn(target,distance);
+      },target==null,focusId!==null&&hops===distance);
+      if(focusId!==null&&item&&item.a===undefined&&item.id!==focusId)button('聚焦所选',()=>focusOn(item.id,hops));
+      if(focusId!==null)button('返回全图',()=>{folded.equipment=previousFolds;focusId=null;filter='all';renderFilters();});
+      aggregateMenu(bar);
+      if(item?.members){
+        const b=make('button','','展开'+item.kind);
+        b.onclick=()=>expandGroup(item);bar.append(b);
+      }
+    }
+    const ids=branches(tab), key=item?.id;
+    if(ids.length&&(types||(!grouping&&ids.includes(key)&&['all','CONTAINS'].includes(filter)))){
+      const closed=folded[tab].has(key);
+      button((closed?'展开':'收起')+(types?'分支':'部件'),()=>{
+        if(closed)folded[tab].delete(key);else folded[tab].add(key);
+      },!ids.includes(key));
+    }
+    if(types){
+      button('全部展开',()=>folded.type.clear(),!folded.type.size);
+      button('仅前两级',()=>{folded.type=new Set(ids.filter(id=>!trees.type.roots.includes(id)));});
+    }
+  }
+  function projectGroups(g){
+    cy.elements('.projection').remove();
+    if(!grouping)return g;
+    const view=EquipmentAggregation.project(g,grouping,expandedGroups,t=>name(nodeMaps.tbox.get(t)??{id:t,properties:[]}));
+    const keys=new Map(view.nodes.map(n=>[n.id,n.key]));
+    const additions=[];
+    for(const n of view.nodes)if(n.members){
+      additions.push({classes:'projection',data:{id:n.key,record:n,scope:'abox',image:nodeImage(n,'abox'),badge:''}});
+    }
+    for(const e of view.edges)if(e.links){
+      additions.push({classes:'projection',data:{id:e.key,record:e,scope:'abox',source:keys.get(e.a),target:keys.get(e.b),
+        relation:e.labels[0],caption:e.links.length+' 条',portA:'',portB:''}});
+    }
+    cy.add(additions);
+    return view;
+  }
+  function filterGraph(){
     if(!cy)return;
-    cy.batch(()=>{cy.edges().forEach(e=>e.toggleClass('filtered',tab==='equipment'&&filter!=='all'&&e.data('relation')!==filter));});
+    const g=tab==='equipment'?projectGroups(visibleGraph()):visibleGraph(), pos=tab==='type'?typePositions(g):equipmentPositions(g);
+    const keys=new Set([...g.nodes,...g.edges].map(r=>r.key));
+    cy.batch(()=>{
+      cy.elements().forEach(e=>e.toggleClass('filtered',!keys.has(e.id())));
+      cy.nodes().not('.filtered').forEach(n=>{
+        const id=n.data('record').id;
+        n.position('x',pos.get(id).x);n.position('y',pos.get(id).y);
+        const record=n.data('record');
+        const count=trees[tab].children.get(id)?.length||0;
+        const closed=folded[tab].has(id);
+        n.removeClass('assembly open parallel series subtypes');
+        let badge='';
+        if(record.members){
+          n.addClass(record.kind==='串联'?'series':'parallel');
+          badge=record.kind+' '+record.members.length;
+        }else if(count&&tab==='equipment'){
+          n.addClass('assembly');
+          if(!closed)n.addClass('open');
+          badge='总成 '+count;
+        }else if(count&&closed){
+          n.addClass('subtypes');
+          badge='子类 '+count;
+        }
+        const kind=Object.keys(badgeColors).find(k=>n.hasClass(k)&&!(k==='assembly'&&n.hasClass('open')))||'';
+        if(n.data('badge')!==badge||n.data('badgeKind')!==kind){
+          n.data({badge,badgeKind:kind,image:nodeImage(record,n.data('scope'),badge,kind)});
+        }
+      });
+      cy.edges().toggleClass('compact',g.edges.length>8);
+    });
+    const scope=tab==='type'?'tbox':'abox';
+    const projected=g.nodes.find(n=>n.members?.some(m=>m.key===selected[tab])||(n.members&&n.key===selected[tab]));
+    if(projected)showObject(projected,scope);
+    else if(!keys.has(selected[tab])&&g.nodes.length)showObject(g.nodes.find(n=>tab==='equipment'&&n.id===focusId)||g.nodes[0],scope);
+    reviewTools();
+    $('#graph-empty').hidden=!!g.nodes.length;
+    $('#graph-empty').textContent='当前视图没有可见节点';
+    cy.resize();routeEquipment(cy);fit();
     const relations=new Set(cy.edges().not('.filtered').map(e=>e.data('relation')));$('#legend').replaceChildren();
     for(const rel of Object.keys(relationStyles))if(relations.has(rel)){const st=relationStyles[rel],span=make('span'),line=make('i',st.dash?'dashed':'');line.style.setProperty('--line',st.color);span.append(line,document.createTextNode(st.name));$('#legend').append(span);}
     $('#legend').hidden=!relations.size;
-    $('#graph-hint').textContent=`${cy.nodes().length} 个${tab==='type'?'类型':'设备'} · ${cy.edges().not('.filtered').length} 条${tab==='type'?'继承':'关系'}`;
+    $('#graph-hint').textContent=`${g.nodes.length} 个${tab==='type'?'类型':g.nodes.some(n=>n.members)?'节点':'设备'} · ${cy.edges().not('.filtered').length} 条${tab==='type'?'继承':'关系'}`;
   }
   function renderFilters() {
     const counts=new Map();for(const edge of model.abox.edges)counts.set(edge.labels[0],(counts.get(edge.labels[0])||0)+1);
     const options=[['all','全部',model.abox.edges.length],...Object.entries(relationStyles).filter(([r])=>counts.has(r)).map(([r,st])=>[r,st.name,counts.get(r)])];
-    $('#filters').replaceChildren();for(const [rel,caption,count]of options){const b=make('button','filter'+(filter===rel?' active':''),`${caption} ${count}`);b.dataset.relation=rel;b.setAttribute('aria-pressed',String(filter===rel));b.onclick=()=>{filter=rel;renderFilters();filterGraph();search();};$('#filters').append(b);}
+    const menu=$('#filter-menu');
+    function apply(rel){
+      resetGroups();filter=rel;focusId=null;folded.equipment.clear();
+      renderFilters();filterGraph();search();
+    }
+    menu.replaceChildren();$('#filters').replaceChildren();
+    for(const [rel,caption,count] of options){
+      const text=caption+' '+count;
+      const option=make('option','',text);option.value=rel;menu.append(option);
+      const b=make('button','filter'+(filter===rel?' active':''),text);
+      b.dataset.relation=rel;b.setAttribute('aria-pressed',String(filter===rel));
+      b.onclick=()=>apply(rel);$('#filters').append(b);
+    }
+    menu.value=filter;menu.onchange=()=>apply(menu.value);
   }
   function search() {
     const q=$('#search').value.trim().toLowerCase(),message=$('#search-result');
@@ -368,8 +686,10 @@
     if(!cy)return;
     cy.elements().removeClass('search-match search-dim');all('.list-row').forEach(b=>b.classList.remove('search-hit'));
     if(!q){message.hidden=true;return;}
-    const matches=cy.elements().not('.filtered').filter(e=>{const r=e.data('record');return [r.id,name(r),r.labels.join(' ')].some(v=>String(v||'').toLowerCase().includes(q));});
-    message.hidden=false;message.textContent=`当前视图找到 ${matches.length} 个对象`;
+    const hit=e=>{const r=e.data('record');return [r.id,name(r),r.labels.join(' ')].some(v=>String(v||'').toLowerCase().includes(q));};
+    const matches=cy.elements().not('.filtered').filter(hit);
+    const hidden=cy.elements('.filtered').filter(hit).length;
+    message.hidden=false;message.textContent=`当前视图找到 ${matches.length} 个对象`+(hidden?` · 另有 ${hidden} 个已隐藏，请切回全部并展开`:'');
     if(matches.length){cy.elements().not('.filtered').addClass('search-dim');matches.removeClass('search-dim').addClass('search-match');matches.connectedNodes().removeClass('search-dim');const nodes=matches.nodes();if(nodes.length)cy.animate({center:{eles:nodes},duration:180});}
     all('.list-row').forEach(b=>b.classList.toggle('search-hit',b.dataset.search.includes(q)));
   }
@@ -377,10 +697,11 @@
     tab=next;closeDrawers();document.body.classList.toggle('rules-view',next==='rules');
     all('[data-tab]').forEach(b=>{const active=b.dataset.tab===next;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;});
     $('#graph-panel').hidden=next==='rules';$('#rules-panel').hidden=next!=='rules';$('#graph-panel').setAttribute('aria-labelledby',next+'-tab');
-    $('#filters').hidden=next!=='equipment'||!model.graph_available;$('#export-png').disabled=next==='rules'||!model.graph_available;
+    $('#review-bar').hidden=next==='rules'||!model.graph_available;
+    $('#review-tools').hidden=next==='rules'||!model.graph_available;$('#filters').hidden=next!=='equipment'||!model.graph_available;$('#export-png').disabled=next==='rules'||!model.graph_available;
     $('#search').placeholder=next==='rules'?'⌕ 搜索规则 ID 或原文':'⌕ 搜索设备、类型或关系 ID';
     renderLists();
-    if(next==='rules'){if(cy)cy.unmount();const first=model.rules.groups[0];if(first)showRule(first);else resetDetails('规则详情','无可视化规则','','ƒ');}
+    if(next==='rules'){if(cy)cy.unmount();const first=model.rules.groups[0];if(first)showRule(first);else resetDetails('规则视图','无可视化规则','','ƒ');}
     else mountGraph();search();
   }
   function validationDialog() {
@@ -421,7 +742,7 @@
       await new Promise(requestAnimationFrame);
       const image=await cy.png({output:'blob-promise',bg:'#f9fbfc',scale:2,full:false});
       const blob=await withLegend(image);
-      const url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download=(model.model.name+'-'+(tab==='type'?'类型拓扑':'设备拓扑')).replace(/[\\/:*?"<>|]/g,'_')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      const url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download=(model.model.name+'-'+(tab==='type'?'类型视图':'设备视图')).replace(/[\\/:*?"<>|]/g,'_')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch(e){toast('PNG 导出失败：'+e.message);}finally{button.disabled=tab==='rules'||!model.graph_available;}
   }
   $('#model-name').textContent=model.model.name;document.title=model.model.name+' · 设备本体模型';
@@ -442,7 +763,7 @@
     if(e.key==='Tab'&&drawer){const focusable=Array.from(drawer.querySelectorAll('button:not([disabled]),input:not([disabled])'));const first=focusable[0],last=focusable[focusable.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}
   });
   $('#fit-graph').onclick=fit;$('#fit-small').onclick=fit;
-  $('#relayout').onclick=()=>{if(!cy)return;if(tab==='type'||filter==='CONTAINS'){const pos=layeredPositions(graphFor(tab),tab==='type');cy.nodes().positions(n=>pos.get(n.id()));fit();}else{cy.layout({name:'cose',animate:false,randomize:false,nodeRepulsion:()=>160000,idealEdgeLength:()=>220,nodeOverlap:40,numIter:700,padding:50,stop:fit}).run();}};
+  $('#relayout').onclick=()=>{if(tab!=='rules'){filterGraph();search();}};
   $('#zoom-in').onclick=()=>{if(cy)cy.zoom({level:Math.min(cy.maxZoom(),cy.zoom()*1.2),renderedPosition:{x:cy.width()/2,y:cy.height()/2}});};
   $('#zoom-out').onclick=()=>{if(cy)cy.zoom({level:Math.max(cy.minZoom(),cy.zoom()/1.2),renderedPosition:{x:cy.width()/2,y:cy.height()/2}});};
   $('#export-png').onclick=exportPNG;

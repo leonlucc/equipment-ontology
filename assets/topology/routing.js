@@ -73,12 +73,43 @@
     }
     return cost;
   }
-  function routeEdges(nodes,edges){
+  function routeEdges(nodes,edges,layerGap=0){
     const map=new Map(nodes.map(n=>[n.id,n])),boxes=nodes.map(box),pairs=new Map(),routes=new Map(),occupied=[],slots=new Map();
     for(const e of edges){
       if(e.directed){const s=map.get(e.source),t=map.get(e.target);routes.set(e.id,{kind:'directed',points:[],directedStyle:e.source===e.target?'bezier':s&&t&&(same(s.x,t.x)||same(s.y,t.y))?'straight':'round-taxi'});continue;}
       const key=JSON.stringify([e.source,e.target].sort());if(!pairs.has(key))pairs.set(key,[]);pairs.get(key).push(e);}
     const groups=[...pairs.values()];
+    // Fan adjacent layers through the gap between them. Order attachment
+    // points by the opposite endpoint and nest long runs nearest the hub.
+    const fans=new Map();
+    function fan(node,other){
+      const key=JSON.stringify([node.id,Math.sign(other.y-node.y)]);
+      if(!fans.has(key))fans.set(key,[]);
+      return fans.get(key);
+    }
+    if(layerGap)for(const group of groups){
+      const e=group[0],s=map.get(e.source),t=map.get(e.target);
+      if(group.length===1&&s&&t&&same(Math.abs(s.y-t.y),layerGap)){
+        fan(s,t).push(t);fan(t,s).push(s);
+      }
+    }
+    for(const list of fans.values())list.sort((a,b)=>a.x-b.x);
+    function fanRoute(s,t){
+      const sf=t.y>s.y?'bottom':'top',tf=t.y>s.y?'top':'bottom';
+      function offset(n,o){
+        const list=fan(n,o);
+        return (list.indexOf(o)-(list.length-1)/2)*Math.min(20,2*faceLimit(n,'top')/Math.max(1,list.length-1));
+      }
+      const a=attachment(s,sf,offset(s,t)),b=attachment(t,tf,offset(t,s));
+      const hub=fan(s,t).length>=fan(t,s).length?s:t, leaf=hub===s?t:s;
+      const list=fan(hub,leaf);
+      const depth=Math.abs(list.indexOf(leaf)-(list.length-1)/2);
+      const y=(a.y+b.y)/2+Math.sign(hub.y-leaf.y)*(depth-(list.length-1)/4)*Math.min(13,80/list.length);
+      const points=simplify([a,{x:a.x,y},{x:b.x,y},b]);
+      if(!clear(points,boxes,s.id,t.id))return null;
+      return {kind:points.length===2?'straight':'orthogonal',points,
+        ...(points.length>2?segments(points):{}),sourceEndpoint:endpoint(s,a),targetEndpoint:endpoint(t,b)};
+    }
     // Reserve central facing attachments for short aligned connections before longer detours.
     const priority=group=>{const s=map.get(group[0].source),t=map.get(group[0].target);if(!s||!t)return Infinity;return (same(s.x,t.x)||same(s.y,t.y)?0:1e9)+Math.abs(t.x-s.x)+Math.abs(t.y-s.y);};
     groups.sort((a,b)=>priority(a)-priority(b));
@@ -109,6 +140,10 @@
       for(let index=0;index<group.length;index++){
         const e=group[index],s=map.get(e.source),t=map.get(e.target),curve={kind:'curve',points:[],curveDistance:(index%2?-1:1)*(66+24*Math.floor(index/2))*(e.source<e.target?1:-1),loopDirection:30+index*35};
         if(!s||!t){routes.set(e.id,curve);continue;}
+        if(layerGap&&group.length===1&&same(Math.abs(s.y-t.y),layerGap)){
+          const route=fanRoute(s,t);
+          if(route){commit(e.id,route);continue;}
+        }
         const aligned=same(s.x,t.x)||same(s.y,t.y),[preferredSource,preferredTarget]=facePair(s,t),limit=Math.min(faceLimit(s,preferredSource),faceLimit(t,preferredTarget)),pitch=group.length>1?Math.min(12,2*limit/(group.length-1)):12;
         const desired=(index-(group.length-1)/2)*pitch,[sp,tp]=reserve(s,preferredSource,t,preferredTarget,desired,aligned,group.length>1);
         const sf=sp.face,tf=tp.face,so=sp.offset,to=tp.offset,start=attachment(s,sf,so),end=attachment(t,tf,to);
