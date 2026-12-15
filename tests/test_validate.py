@@ -151,6 +151,41 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.diagnostic(self.report(), 'EO-018')
         self.diagnostic(self.engine_report(probe=''), 'EO-018')
 
+    def test_topology_reports_all_components_and_isolated_equipment(self):
+        self.write(abox='A :Equipment\nB :Equipment\nC :Equipment\n'
+                        'D :Equipment\nE :Equipment\nF :Equipment\nG :Equipment\n'
+                        'R1: A -> B :CONTAINS\nR2: C -- B :FLUID\n'
+                        'R3: E -> D :ELECTRICAL\nR4: F -> F :MECHANICAL\n')
+        report = self.engine_report()
+        self.assertEqual(report['status'], 'passed')
+        self.assertEqual(report['checks']['topology'], 'completed')
+        self.assertEqual(report['checks']['public_rules'], 'completed')
+        self.assertEqual(
+            [(d['id'], d['severity'], d['object_id'], d['line'], d.get('member_ids'))
+             for d in report['diagnostics']],
+            [('EO-031', 'warning', 'A', 1, ['A', 'B', 'C']),
+             ('EO-031', 'warning', 'D', 4, ['D', 'E']),
+             ('EO-030', 'warning', 'F', 6, None),
+             ('EO-030', 'warning', 'G', 7, None)],
+        )
+        self.assertEqual([d['id'] for d in self.report()['diagnostics']],
+                         ['EO-031', 'EO-031', 'EO-030', 'EO-030', 'EO-018'])
+
+    def test_topology_accepts_a_single_device_or_connected_graph(self):
+        for abox in ('', 'A :Equipment\n', 'A :Equipment\nB :Equipment\nC :Equipment\n'
+                     'R1: B -> A :CONTAINS\nR2: B -- C :NETWORK\n'):
+            with self.subTest(abox=abox):
+                self.write(abox=abox)
+                report = self.engine_report()
+                self.assertEqual(report['checks']['topology'], 'completed')
+                self.assertEqual(report['diagnostics'], [])
+
+    def test_topology_is_skipped_for_undeclared_endpoints(self):
+        self.write(abox='A :Equipment\nB :Equipment\nR: A -- C :FLUID\n')
+        report = self.report()
+        self.assertEqual(report['checks']['topology'], 'not_run')
+        self.assertEqual([d['id'] for d in report['diagnostics']], ['EO-006'])
+
     def test_public_rules_and_warning(self):
         rows = ''.join(f'{v.CATALOG[i-1][0]}\tM\n' for i in range(12, 17))
         report = self.engine_report(violations=rows, warnings='MULTIPLE_PARENTS\tM\n')

@@ -9,6 +9,16 @@
 3. 检查 PG 结构和关系，按有效定义验证静态值、必填项、多值、绑定前缀和目标变量。外部数据源的可用性与换算另行核查。
 4. 按[映射约定](mapping.md)检查数值与基础事实，执行公共及项目规则。执行不完整应报告未完成。
 
+### ABox 连通性
+
+PG 结构有效后，校验器检查整张 ABox 的弱连通性，无需 Soufflé。物理组成和所有专业连接均参与检查，有向边按无向边处理，自环无法连到其他设备。
+
+- 至少有两台设备时，每个没有连到其他设备的节点报告 EO-030。
+- 存在多个连通分量时，每个含两台及以上设备的分量报告 EO-031。报告以该分量中最早声明的设备作为定位点，JSON 的 `member_ids` 列出该分量的全部设备 ID。
+- 空 ABox 或单设备 ABox 无连通性警告。警告用于人工核对工程边界和事实依据，允许有依据的独立设备和独立系统。
+
+### 步进电机示例
+
 可基于[步进电机示例](../assets/examples/stepper-motor/abox.pg)逐项独立变更，核对预期结果。
 
 | 单项变更 | 预期结果 |
@@ -116,6 +126,8 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 | EO-027 | `DEPENDENCY_ERROR` | Install requirements.txt or restore schema. | 错误 | 缺少解析或校验依赖 | TBox 1.0 校验 |
 | EO-028 | `UNSUPPORTED_RULE` | Domain rules could not be verified. | 错误 | 规则不在可验证范围 | TBox 1.0 校验 |
 | EO-029 | `DOMAIN_CONSTRAINT` | Domain constraint triggered. | 错误或警告 | 领域约束触发 | Soufflé |
+| EO-030 | `ISOLATED_EQUIPMENT` | Equipment has no relationship with another equipment node. | 警告 | 多设备 ABox 中，设备与其他节点无边 | 检查设备的不同节点邻居 |
+| EO-031 | `DISCONNECTED_COMPONENT` | Equipment component is disconnected from the rest of the ABox. | 警告 | 多个连通分量中含两台及以上设备的分量 | 遍历弱连通分量 |
 
 ## 结构与数值原因分类
 

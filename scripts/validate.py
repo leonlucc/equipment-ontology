@@ -51,6 +51,8 @@ CATALOG = [
     ('DEPENDENCY_ERROR', 'Install requirements.txt or restore schema.'),
     ('UNSUPPORTED_RULE', 'Domain rules could not be verified.'),
     ('DOMAIN_CONSTRAINT', 'Domain constraint triggered.'),
+    ('ISOLATED_EQUIPMENT', 'Equipment has no relationship with another equipment node.'),
+    ('DISCONNECTED_COMPONENT', 'Equipment component is disconnected from the rest of the ABox.'),
 ]
 NUM = re.compile(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z')
 
@@ -287,7 +289,7 @@ def emit(diags, n, reason, path=None, text='', pos=None, obj=None, reason_code=N
     line = text.count('\n', 0, pos) + 1 if pos is not None else None
     column = pos - text.rfind('\n', 0, pos) if pos is not None else None
     diags.append(dict(id=f'EO-{n:03d}', code=code, message=message,
-                      severity='warning' if n == 17 else 'error', reason=reason,
+                      severity='warning' if n in (17, 30, 31) else 'error', reason=reason,
                       reason_code=reason_code, file=str(path) if path else None,
                       line=line, column=column, object_id=obj,
                       constraint_id=code if 12 <= n <= 17 else None))
@@ -361,6 +363,38 @@ def inspect_abox(rows, text, path, diags):
                     emit(diags, 6, f'Endpoint {endpoint!r} is not explicitly declared.', path,
                          text, row['pos'], row['id'])
     return nodes
+
+
+def inspect_topology(rows, nodes, text, path, diags):
+    if len(nodes) < 2:
+        return
+    neighbors = {node: [] for node in nodes}
+    for row in rows:
+        if row['direction'] is not None and row['a'] != row['b']:
+            neighbors[row['a']].append(row['b'])
+            neighbors[row['b']].append(row['a'])
+
+    unseen = set(nodes)
+    for node in nodes:
+        if node not in unseen:
+            continue
+        unseen.remove(node)
+        if not neighbors[node]:
+            emit(diags, 30, f'Equipment {node!r} has no edge to another node.',
+                 path, text, nodes[node]['pos'], node)
+            continue
+
+        members = [node]
+        for member in members:
+            for neighbor in neighbors[member]:
+                if neighbor in unseen:
+                    unseen.remove(neighbor)
+                    members.append(neighbor)
+        if len(members) < len(nodes):
+            listing = ', '.join(repr(member) for member in members)
+            emit(diags, 31, f'Component of {len(members)} devices: {listing}.',
+                 path, text, nodes[node]['pos'], node)
+            diags[-1]['member_ids'] = members
 
 
 def atom(value):
@@ -482,7 +516,7 @@ def evaluate(tbox, abox, engine, timeout, diags, program=None, derived=None):
 def validate(model, engine='souffle', timeout=30):
     model = Path(model)
     diags = []
-    checks = {'structure': 'not_run', 'mapping': 'not_run', 'public_rules': 'not_run',
+    checks = {'structure': 'not_run', 'topology': 'not_run', 'mapping': 'not_run', 'public_rules': 'not_run',
               'domain_rules': 'not_applicable'}
     yaml_path = model / 'tbox.yaml'
     domain_path = model / 'tbox.dl'
@@ -503,7 +537,14 @@ def validate(model, engine='souffle', timeout=30):
         emit(diags, 27, str(exc), yaml_path)
     except (ValueError, RecursionError) as exc:
         emit(diags, 21, str(exc), yaml_path)
-    abox, at = load(model / 'abox.pg', diags)
+    abox_path = model / 'abox.pg'
+    abox, at = load(abox_path, diags)
+    if abox is not None:
+        first_abox_issue = len(diags)
+        nodes = inspect_abox(abox, at, abox_path, diags)
+        if all(d['id'] == 'EO-011' for d in diags[first_abox_issue:]):
+            inspect_topology(abox, nodes, at, abox_path, diags)
+            checks['topology'] = 'completed'
     if present:
         checks['domain_rules'] = 'not_run'
         try:
@@ -515,15 +556,13 @@ def validate(model, engine='souffle', timeout=30):
             emit(diags, 28, str(exc), domain_path)
             limitations.append(f'Domain rules were not checked or executed: {exc}')
     if tbox is not None and abox is not None:
-        nodes = inspect_abox(abox, at, model / 'abox.pg', diags)
-
         def issue(n, reason, pos, obj, sub=None):
-            emit(diags, n, f'{sub}: {reason}' if sub else reason, model / 'abox.pg', at, pos, obj, sub)
+            emit(diags, n, f'{sub}: {reason}' if sub else reason, abox_path, at, pos, obj, sub)
 
         tbox.check(abox, at, issue)
         checks['structure'] = 'completed'
         checks['mapping'] = 'completed'
-    if not diags:
+    if not any(d['severity'] == 'error' for d in diags):
         complete, results = evaluate(tbox, abox, engine, timeout, diags, program, derived)
         checks['public_rules'] = 'completed' if complete else 'failed'
         if program:
@@ -532,7 +571,7 @@ def validate(model, engine='souffle', timeout=30):
             if n in (12, 13, 14):
                 path, text, pos = yaml_path, tt, tbox.marks.get(('types', obj))
             else:
-                path, text, pos = model / 'abox.pg', at, nodes.get(obj, {}).get('pos')
+                path, text, pos = abox_path, at, nodes.get(obj, {}).get('pos')
             emit(diags, n, f'Constraint {constraint} applies to object {obj!r}.',
                  path, text, pos, obj)
             if n == 29:
