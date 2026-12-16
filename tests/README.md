@@ -35,7 +35,7 @@ node tests/viewer_dom.mjs /tmp/equipment-viewer-tests/node_modules/happy-dom/lib
 - 离线双击 HTML，确认没有外部请求或脚本错误。
 - 320、390、768、1366、1920、2560px 等宽度下无整页横向溢出，统计栏保持单行。
 - 缩放、拖动、切换页签后图位置与选择合理，类型连线保持正交，平行边和端口可分别查看。
-- PNG 文件可打开，节点图标、中文、过滤结果和图例颜色正确，规则页导出按钮禁用。
+- 从画布“更多”菜单导出的 PNG 可打开，节点图标、中文、过滤结果和图例颜色正确。规则页隐藏画布和导出入口。
 - 通过、违规、引擎缺失、领域规则不支持及结构损坏的页面状态与报告一致。
 
 两套教学示例的离线浏览器回归需要本机 Chrome 和开发依赖 playwright-core。先生成页面，再执行以下命令。若模块在项目中可解析，可省略模块路径。
@@ -44,6 +44,6 @@ node tests/viewer_dom.mjs /tmp/equipment-viewer-tests/node_modules/happy-dom/lib
 node tests/example_browser.cjs /absolute/path/to/node_modules/playwright-core
 ```
 
-检查类型分支、物理组成折叠、专业筛选、一跳与二跳、返回全图以及窄屏筛选后的可见计数和页面异常。
+检查类型分支、物理组成折叠、关系多选、一跳与二跳、退出聚焦后保留关系，以及窄屏筛选计数、画布菜单和页面异常。
 
 运行 `node tests/aggregate.cjs` 检查同类型串并联识别、分叉和环路排除、原始记录保留及展开。

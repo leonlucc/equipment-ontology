@@ -9,6 +9,7 @@
       if(types.length)signature.set(n.id,JSON.stringify(types));
     }
     for(const e of graph.edges){
+      if(e.labels[0]==='CONTAINS')continue;
       for(const [id,to,dir] of [[e.a,e.b,1],[e.b,e.a,-1]]){
         adjacent.get(id).push({to,dir:e.directed?dir:0,rel:e.labels[0]});
       }
@@ -17,7 +18,7 @@
     for(const [id,links] of adjacent){
       if(!signature.has(id)||!links.length||links.length>2)continue;
       const rel=links[0].rel;
-      if(rel==='CONTAINS'||links.some(l=>l.rel!==rel||l.to===id))continue;
+      if(links.some(l=>l.rel!==rel||l.to===id))continue;
       if(links.length===2&&links[0].to===links[1].to)continue;
       eligible.set(id,links);
     }
@@ -54,11 +55,20 @@
     return found;
   }
 
-  function project(graph,kind,expanded,typeName){
+  function project(graph,kinds,expanded,typeName){
     const records=new Map(graph.nodes.map(n=>[n.id,n])),owner=new Map(),nodes=[],edges=[];
-    for(const ids of groups(graph,kind)){
-      const key=JSON.stringify(['group',kind,ids]);
-      if(expanded.has(key))continue;
+    // Detect both patterns on the same graph and give each device a single owner.
+    const membership = new Map();
+    const candidates = [];
+    for (const kind of typeof kinds === 'string' ? [kinds] : kinds) {
+      for (const ids of groups(graph, kind)) {
+        const key = JSON.stringify(['group', kind, ids]);
+        candidates.push({kind, ids, key});
+        for (const id of ids) membership.set(id, (membership.get(id) || 0) + 1);
+      }
+    }
+    for (const {kind, ids, key} of candidates) {
+      if (expanded.has(key) || ids.some(id => membership.get(id) > 1)) continue;
       let id=key;
       while(records.has(id))id+='~';
       const members=ids.map(k=>records.get(k)),labels=members[0].labels;

@@ -10,7 +10,6 @@
 <header>
   <div class="brand"><div class="brand-icon" aria-hidden="true">◇</div><div><h1>设备本体模型</h1><small>EQUIPMENT ONTOLOGY</small></div></div>
   <div class="model-meta"><div class="model-line"><h2 id="model-name"></h2><button class="status" id="validation-status" aria-haspopup="dialog"></button></div><small id="model-files"></small></div>
-  <div class="actions"><button id="export-png">↓ 导出PNG</button></div>
 </header>
 <div class="workspace">
   <aside class="navigation" id="navigation" aria-label="设备与类型列表">
@@ -19,28 +18,80 @@
     <section class="list-group"><h2 class="panel-title">类型列表 <span class="count" id="type-count"></span></h2><div id="type-list"></div></section>
   </aside>
   <main class="main-panel">
-    <div class="toolbar">
+    <div class="tab-bar">
       <button class="mobile-trigger" id="show-navigation" aria-controls="navigation" aria-expanded="false">☰ 列表</button>
       <div class="tabs" role="tablist" aria-label="模型视图">
         <button class="tab active" data-tab="equipment" role="tab" aria-selected="true" id="equipment-tab" aria-controls="graph-panel">设备视图</button>
         <button class="tab" data-tab="type" role="tab" aria-selected="false" id="type-tab" aria-controls="graph-panel">类型视图</button>
         <button class="tab" data-tab="rules" role="tab" aria-selected="false" id="rules-tab" aria-controls="rules-panel">规则视图</button>
       </div>
-      <input class="search" id="search" type="search" placeholder="⌕ 搜索设备、类型或关系 ID" aria-label="搜索模型">
-      <div class="view-tools"><button id="relayout">↻ 自动布局</button><button id="fit-graph">⊡ 适配画布</button></div>
       <button class="mobile-trigger detail-trigger" id="show-details" aria-controls="details" aria-expanded="false">详情</button>
     </div>
-    <div class="review-bar" id="review-bar" role="toolbar" aria-label="筛选与审核">
-    <div class="filters" id="filters" aria-label="关系筛选"></div>
-    <select id="filter-menu" aria-label="关系筛选"></select>
-    <div class="review-tools" id="review-tools" aria-label="分支与局部审核"></div>
+    <div class="review-bar" id="review-bar" aria-label="当前视图工具">
+      <div id="equipment-tools" class="review-tools">
+        <div class="tool-menu">
+          <button id="relation-trigger" data-popup="relation-menu" aria-controls="relation-menu" aria-expanded="false"><span class="wide-tool-label"></span><span class="compact-tool-label" aria-hidden="true">关系</span></button>
+          <div class="tool-popup relation-popup" id="relation-menu" hidden>
+            <fieldset>
+              <legend>显示关系 <small>模型总数</small></legend>
+              <div id="relation-options"></div>
+            </fieldset>
+            <p id="relation-empty" role="status" hidden>请至少选择一种关系</p>
+            <div class="popup-actions"><button id="cancel-relations">取消</button><button id="apply-relations" class="primary">应用</button></div>
+          </div>
+        </div>
+        <div class="tool-menu">
+          <button id="aggregation-trigger" data-popup="aggregation-menu" aria-controls="aggregation-menu" aria-expanded="false"><span class="wide-tool-label"></span><span class="compact-tool-label" aria-hidden="true">聚合</span></button>
+          <div class="tool-popup aggregation-popup" id="aggregation-menu" hidden>
+            <label><input type="checkbox" name="aggregation" value="并联"> 并联聚合</label>
+            <label><input type="checkbox" name="aggregation" value="串联"> 串联聚合</label>
+            <label><input type="checkbox" name="aggregation" value="总成"> 总成聚合</label>
+            <p id="aggregation-note" role="status" hidden></p>
+          </div>
+        </div>
+        <div class="tool-menu">
+          <button id="focus-trigger" data-popup="focus-menu" aria-controls="focus-menu" aria-expanded="false"><span class="wide-tool-label"></span><span class="compact-tool-label" aria-hidden="true">聚焦</span></button>
+          <div class="tool-popup focus-popup" id="focus-menu" hidden>
+            <fieldset>
+              <legend>邻域范围</legend>
+              <p id="focus-target" role="status"></p>
+              <label><input type="radio" name="focus" value="1"> 1 跳</label>
+              <label><input type="radio" name="focus" value="2"> 2 跳</label>
+              <label><input type="radio" name="focus" value="3"> 3 跳</label>
+              <label><input type="radio" name="focus" value="0"> 不聚焦</label>
+            </fieldset>
+          </div>
+        </div>
+      </div>
+      <div class="review-tools" id="type-tools" hidden>
+        <div class="tool-menu">
+          <button id="depth-trigger" data-popup="depth-menu" aria-controls="depth-menu" aria-expanded="false"></button>
+          <div class="tool-popup popup-commands" id="depth-menu" hidden>
+            <button id="default-depth">仅前两级</button><button id="expand-types">全部展开</button>
+          </div>
+        </div>
+      </div>
+      <input class="search" id="search" type="search" aria-label="搜索当前视图">
+      <div id="reset-tools" class="review-tools">
+        <button id="reset-view">恢复默认视图</button>
+        <div class="tool-menu compact-view-tools">
+          <button data-popup="view-menu" aria-controls="view-menu" aria-expanded="false" aria-label="更多视图操作" title="更多视图操作">⋯</button>
+          <div class="tool-popup popup-commands" id="view-menu" hidden><button id="reset-view-compact">恢复默认视图</button></div>
+        </div>
+      </div>
     </div>
     <div class="search-result" id="search-result" role="status" hidden></div>
     <section class="graph" id="graph-panel" role="tabpanel" aria-labelledby="equipment-tab">
       <div id="cy" aria-label="可缩放和拖动的拓扑画布"></div>
       <div class="graph-hint" id="graph-hint"></div>
       <div class="legend" id="legend" aria-label="关系图例"></div>
-      <div class="graph-tools" aria-label="缩放工具"><button id="zoom-out" aria-label="缩小">−</button><button id="zoom-in" aria-label="放大">+</button><button id="fit-small" aria-label="适配画布">⊡</button></div>
+      <div class="graph-tools" aria-label="画布工具">
+        <button id="zoom-out" aria-label="缩小">−</button><button id="zoom-in" aria-label="放大">+</button><button id="fit-small" aria-label="适配画布">适配</button>
+        <div class="tool-menu">
+          <button data-popup="canvas-menu" aria-controls="canvas-menu" aria-expanded="false" aria-label="更多画布操作">更多 ▾</button>
+          <div class="tool-popup popup-commands" id="canvas-menu" hidden><button id="relayout">重新布局</button><button id="export-png">导出 PNG</button></div>
+        </div>
+      </div>
       <div class="empty-state" id="graph-empty" hidden></div>
     </section>
     <section class="rules-panel" id="rules-panel" role="tabpanel" aria-labelledby="rules-tab" hidden></section>
@@ -48,6 +99,7 @@
   <aside class="details" id="details" aria-label="对象详情">
     <div class="panel-title"><span id="detail-title">设备详情</span><button class="drawer-close" aria-label="关闭详情">×</button></div>
     <div class="selected"><span class="icon" id="object-icon" aria-hidden="true">◇</span><div><h3 id="object-name">选择一个对象</h3><small id="object-id"></small></div></div>
+    <div id="object-tools" class="object-tools" aria-label="所选对象操作" hidden></div>
     <div class="badges" id="object-badges"></div>
     <div class="properties"><h4 id="properties-title">静态属性</h4><div id="object-properties"></div></div>
   </aside>

@@ -2,7 +2,7 @@
 name: equipment-ontology
 description: 根据工程资料创建或修改设备静态本体，审查已有模型的符合性，或生成可离线查看的设备本体页面。
 metadata:
-  version: "0.4.0"
+  version: "0.4.1"
 ---
 
 # 设备本体建模

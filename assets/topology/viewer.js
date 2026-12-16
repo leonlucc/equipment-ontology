@@ -78,7 +78,16 @@
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${nodeHeight}" viewBox="0 0 ${width} ${nodeHeight}"><g font-family="-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif"><rect x="${iconX}" y="${(nodeHeight-iconSize)/2}" width="${iconSize}" height="${iconSize}" rx="8" fill="${color}"/><g transform="translate(${iconX+(iconSize-24)/2} ${(nodeHeight-24)/2})" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></g>${text(textX,29,identifier,10.5,'#8295a3')}${text(textX,52,title,scope==='abox'?15:16,'#2b4658')}${badgeImage(width,badge,kind)}</g></svg>`;
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
-  let tab = 'equipment', filter = 'all', cy = null;
+  const relationCounts = new Map();
+  for (const edge of model.abox.edges) {
+    const relation = edge.labels[0];
+    relationCounts.set(relation, (relationCounts.get(relation) || 0) + 1);
+  }
+  const relationTypes = Object.keys(relationStyles).filter(relation => relationCounts.has(relation));
+  let activeRelations = new Set(relationTypes);
+  const allRelations = () => activeRelations.size === relationTypes.length;
+  const compositionOnly = () => activeRelations.size === 1 && activeRelations.has('CONTAINS');
+  let tab = 'equipment', cy = null, popupTrigger = null;
   let selected = {equipment:model.abox.nodes[0]?.key || null, type:model.tbox.nodes[0]?.key || null};
   const graphs = new Map(), collapsed = {equipment:new Set(),type:new Set()};
   let returnFocus = null, toastTimer;
@@ -148,6 +157,7 @@
     $('#object-id').textContent = id || ''; $('#object-icon').textContent = icon;
     $('#details').scrollTop = 0;
     $('#properties-title').hidden = false;
+    $('#object-tools').hidden = true;
     $('#object-badges').replaceChildren(); $('#object-properties').replaceChildren();
   }
   function showObject(item, scope, isEdge=false) {
@@ -195,7 +205,7 @@
       showDefinitions(properties,item);
     }
     if (!properties.childElementCount) properties.append(make('p','empty-list','无记录属性'));
-    selected[tab] = item.key;reviewTools();
+    selected[tab] = item.key;renderObjectTools(item);renderFocusMenu(item);
     all('.list-row').forEach(row => {
       const active = row.dataset.key === item.key;
       row.classList.toggle('active',active); row.setAttribute('aria-pressed',String(active));
@@ -217,7 +227,7 @@
     if (returnFocus && document.contains(returnFocus)) returnFocus.focus(); returnFocus = null;
   }
   function openDrawer(id, cls, opener) {
-    closeDrawers(); returnFocus = opener; $(id).classList.add('drawer-open'); document.body.classList.add(cls);
+    closePopup(); closeDrawers(); returnFocus = opener; $(id).classList.add('drawer-open'); document.body.classList.add(cls);
     opener.setAttribute('aria-expanded','true'); $(id).querySelector('.drawer-close').focus();
   }
   // Flat, cycle-safe hierarchy rows; a multi-parent object can appear in each parent branch.
@@ -260,7 +270,11 @@
         b.append(make('span','row-name',name(node)),make('span','identifier',node.id));
         b.onclick = () => {if(cy?.getElementById(node.key).hasClass('filtered')){
           folded[kind].clear();
-          if(kind==='equipment'){resetGroups();filter='all';focusId=null;renderFilters();}
+          if(kind==='equipment'){
+            const changedScope = !allRelations() || focusId !== null || grouping.size;
+            resetGroups();assemblyBaseline=null;activeRelations=new Set(relationTypes);focusId=null;previousFolds=null;
+            if(changedScope)toast('已显示全部关系并退出局部查看，以定位所选设备');
+          }
           filterGraph();search();
         }
         showObject(node,scope); if(cy){cy.animate({center:{eles:cy.getElementById(node.key)},duration:180});}closeDrawers();};
@@ -287,7 +301,7 @@
     const heading=make('div','rules-heading'), left=make('div');left.append(make('h2','','规则视图'));
     left.append(make('p','',model.rules.count === null ? '规则条数未统计' : `${model.rules.groups.length} 个规则分组 · ${model.rules.count} 条规则子句`));heading.append(left);pane.append(heading);
     if (!model.rules.supported) {
-      const raw=make('div','rule-card raw-rule');raw.append(make('p','',model.rules.reason),make('pre','',model.rules.source));pane.append(raw);return;
+      const raw=make('div','rule-card raw-rule');raw.dataset.search=model.rules.source.toLowerCase();raw.append(make('p','',model.rules.reason),make('pre','',model.rules.source));pane.append(raw);return;
     }
     if (!model.rules.groups.length) {pane.append(make('div','empty-state','当前模型未记录项目规则。'));return;}
     for (const group of model.rules.groups) {
@@ -346,30 +360,37 @@
   }
   const branches=kind=>[...trees[kind].children].filter(([,v])=>v.length).map(([k])=>k);
   const connected=new Set(model.abox.edges.filter(e=>e.labels[0]!=='CONTAINS').flatMap(e=>[e.a,e.b]));
-  let grouping='';
-  const expandedGroups=new Set();
+  const grouping = new Set();
+  let assemblyBaseline = null;
+  const expandedGroups = new Map([['并联', new Set()], ['串联', new Set()]]);
   const defaultFolds=()=>new Set(branches('equipment').filter(id=>trees.equipment.children.get(id).every(c=>!connected.has(c)&&!trees.equipment.children.get(c).length)));
-  const folded={
-    equipment:defaultFolds(),
-    type:new Set(branches('type').filter(id=>!trees.type.roots.includes(id)))
-  };
+  const defaultTypeFolds = new Set(branches('type').filter(id=>!trees.type.roots.includes(id)));
+  const folded = {equipment: defaultFolds(), type: new Set(defaultTypeFolds)};
   let focusId=null,hops=1,previousFolds=null;
   function focusOn(id,distance){
-    resetGroups();
-    if(focusId===null)previousFolds=new Set(folded.equipment);
-    focusId=id;hops=distance;folded.equipment.clear();
+    if (grouping.size) {
+      toast('先取消并联和串联聚合，再查看邻域');
+      return false;
+    }
+    if (focusId === null) {
+      previousFolds = new Set(folded.equipment);
+      folded.equipment.clear();
+    }
+    focusId = id;
+    hops = distance;
+    return true;
   }
   function visibleGraph(){
-    const g=graphFor(tab), types=tab==='type', subset=!types&&filter!=='all';
+    const g=graphFor(tab), types=tab==='type', subset=!types&&!allRelations();
     let ids=trees[tab].walk(folded[tab]);
     let edges=g.edges.filter(e=>{
-      if(!ids.has(e.a)||!ids.has(e.b)||(subset&&e.labels[0]!==filter))return false;
+      if(!ids.has(e.a)||!ids.has(e.b)||(subset&&!activeRelations.has(e.labels[0])))return false;
       if(types||e.labels[0]==='CONTAINS')return !folded[tab].has(types?e.b:e.a);
       return true;
     });
     if(subset){
       ids=new Set(edges.flatMap(e=>[e.a,e.b]));
-      if(filter==='CONTAINS')for(const id of trees.equipment.roots)if(trees.equipment.children.get(id).length)ids.add(id);
+      if(activeRelations.has('CONTAINS'))for(const id of trees.equipment.roots)if(trees.equipment.children.get(id).length)ids.add(id);
     }
     if(!types&&focusId!==null){
       let near=new Set([focusId]);
@@ -432,7 +453,7 @@
       const roots=group.filter(k=>trees.equipment.roots.includes(k)&&trees.equipment.children.get(k).length);
       const controls=group.filter(k=>hasType(k,'PowerSupply')||hasType(k,'Controller'));
       const pipes=group.filter(k=>hasType(k,'Pipe')).sort((a,b)=>order.get(a)-order.get(b));
-      const start=focusId!==null?[focusId]:filter==='CONTAINS'?roots:
+      const start=focusId!==null?[focusId]:compositionOnly()?roots:
         roots.length===1&&trees.equipment.children.get(roots[0]).length===group.length-1?roots:
         controls.length?controls:pipes.slice(0,1);
       if(!start.length||start.length===group.length)start.splice(0,start.length,group[0]);
@@ -512,7 +533,7 @@
       cy.on('dbltap','node',event=>{
         const id=event.target.data('record').id;
         if(event.target.data('record').members){expandGroup(event.target.data('record'));closeDrawers();return;}
-        if(scope==='abox'){focusOn(id,1);}
+        if(scope==='abox'){if(!focusOn(id,1))return;}
         else if(folded.type.has(id))folded.type.delete(id);
         else if(trees.type.children.get(id).length)folded.type.add(id);
         closeDrawers();filterGraph();search();
@@ -525,85 +546,139 @@
   }
   function fit() {if(cy && !$('#graph-panel').hidden && cy.elements().not('.filtered').length){cy.fit(cy.elements().not('.filtered'),Math.min(55,cy.width()*0.08));if(cy.zoom()>1)cy.zoom({level:1,renderedPosition:{x:cy.width()/2,y:cy.height()/2}});}}
   function resetGroups(){
-    grouping='';expandedGroups.clear();
+    grouping.clear();
+    for (const expanded of expandedGroups.values()) expanded.clear();
   }
   function expandGroup(group){
-    expandedGroups.add(group.key);
-    if(cy.nodes('.projection').length===1)resetGroups();
+    expandedGroups.get(group.kind).add(group.key);
     selected.equipment=group.members[0].key;
     filterGraph();
     showObject(group.members[0],'abox');search();
   }
-  function aggregateMenu(bar){
-    const menu=make('select');
-    menu.setAttribute('aria-label','聚合方式');
-    for(const [value,text] of [['','聚合方式'],['总成','折叠总成'],['串联','同类型串联'],['并联','同类型并联'],['open','全部展开']]){
-      const option=make('option','',text);option.value=value;
-      option.disabled=!value||(value==='总成'&&!branches('equipment').length);
-      menu.append(option);
-    }
-    menu.value=grouping;
-    menu.onchange=()=>{
-      const mode=menu.value;
-      const prior={folds:folded.equipment,focusId,grouping,expanded:[...expandedGroups]};
-      folded.equipment=new Set();
-      resetGroups();focusId=null;
-      if(mode==='总成'){
-        folded.equipment=new Set(branches('equipment'));filter='all';renderFilters();
-      }else if(mode!=='open'){
-        grouping=mode;
-        // A valve with a hidden pilot is eligible only when the pilot has no other links.
-        if(filter==='all')folded.equipment=defaultFolds();
-        if(!EquipmentAggregation.groups(visibleGraph(),mode).length){
-          toast('当前视图没有符合条件的同类型'+mode+'设备');
-          folded.equipment=prior.folds;focusId=prior.focusId;grouping=prior.grouping;
-          prior.expanded.forEach(key=>expandedGroups.add(key));
-          menu.value=grouping;
-          return;
-        }
-      }
-      filterGraph();search();
-    };
-    bar.append(menu);
+  function closePopup(restoreFocus = false) {
+    if (!popupTrigger) return;
+    const trigger = popupTrigger;
+    popupTrigger = null;
+    $('#' + trigger.dataset.popup).hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus();
   }
-  function reviewTools(){
-    const bar=$('#review-tools'), types=tab==='type';
+
+  function updateGraph() {
+    filterGraph();
+    search();
+  }
+
+  function changeAggregation(kind, enabled) {
+    if (kind === '总成') {
+      if (enabled) {
+        assemblyBaseline = folded.equipment;
+        folded.equipment = new Set(branches('equipment'));
+      } else {
+        folded.equipment = assemblyBaseline;
+        assemblyBaseline = null;
+      }
+    } else if (enabled) {
+      grouping.add(kind);
+      if (!EquipmentAggregation.groups(visibleGraph(), kind).length) {
+        toast('当前可见拓扑中无符合条件的' + kind + '组');
+      }
+    } else {
+      grouping.delete(kind);
+      expandedGroups.get(kind).clear();
+    }
+    updateGraph();
+  }
+
+  function renderViewTools() {
+    const equipment = model.graph_available && tab === 'equipment';
+    $('#equipment-tools').hidden = !equipment;
+    $('#type-tools').hidden = !model.graph_available || tab !== 'type';
+    $('#reset-tools').hidden = !equipment;
+    $('#relation-trigger').disabled = !relationTypes.length;
+    const relation = activeRelations.values().next().value;
+    const relationLabel = !relationTypes.length ? '无' : allRelations() ? '全部' :
+      activeRelations.size === 1 ? relationStyles[relation].name : '已选 ' + activeRelations.size + ' 类';
+    const relationTrigger = $('#relation-trigger');
+    relationTrigger.querySelector('.wide-tool-label').textContent = '关系：' + relationLabel;
+    relationTrigger.title = '关系：' + relationLabel;
+    relationTrigger.setAttribute('aria-label', relationTrigger.title);
+    relationTrigger.classList.toggle('filtered-relations', !allRelations());
+    const modes = ['并联', '串联'].filter(kind => grouping.has(kind));
+    if (assemblyBaseline !== null) modes.push('总成');
+    const aggregationTrigger = $('#aggregation-trigger');
+    const aggregationLabel = '聚合：' + (modes.length ? modes.map(kind => kind + '聚合').join(' + ') : '不聚合');
+    aggregationTrigger.querySelector('.wide-tool-label').textContent = modes.length > 1 ? '聚合：已选 ' + modes.length + ' 项' : aggregationLabel;
+    aggregationTrigger.title = aggregationLabel;
+    aggregationTrigger.setAttribute('aria-label', aggregationLabel);
+    aggregationTrigger.classList.toggle('active-aggregation', Boolean(modes.length));
+    const hasAssemblies = branches('equipment').length > 0;
+    for (const checkbox of all('[name="aggregation"]')) {
+      checkbox.checked = modes.includes(checkbox.value);
+      checkbox.disabled = focusId !== null || (checkbox.value === '总成' && !hasAssemblies);
+    }
+    $('#aggregation-note').hidden = focusId === null;
+    $('#aggregation-note').textContent = focusId === null ? '' : '先退出聚焦';
+    const typeAtDefault = folded.type.size === defaultTypeFolds.size && [...defaultTypeFolds].every(id => folded.type.has(id));
+    const typeDepth = typeAtDefault ? '仅前两级' : folded.type.size ? '自定义' : '全部展开';
+    $('#depth-trigger').textContent = '树深度：' + typeDepth + ' ▾';
+    $('#default-depth').disabled = typeAtDefault;
+    $('#expand-types').disabled = !folded.type.size;
+  }
+
+  function focusTarget(item) {
+    return item && !item.members && item.a === undefined ? item.id : focusId;
+  }
+
+  function renderFocusMenu(item) {
+    const trigger = $('#focus-trigger');
+    const target = focusTarget(item);
+    const label = focusId === null ? '聚焦：不聚焦' : '聚焦：' + hops + ' 跳';
+    trigger.querySelector('.wide-tool-label').textContent = label;
+    trigger.title = focusId === null ? label : label + ' · ' + focusId;
+    trigger.setAttribute('aria-label', trigger.title);
+    trigger.classList.toggle('active-focus', focusId !== null);
+    $('#focus-target').textContent = grouping.size ? '先取消并联和串联聚合' : target === null ? '请先选中设备' : '以 ' + target + ' 为起点';
+    for (const radio of all('[name="focus"]')) {
+      const distance = Number(radio.value);
+      radio.checked = distance === (focusId === null ? 0 : hops);
+      radio.disabled = distance > 0 && (target === null || grouping.size > 0);
+    }
+  }
+
+  function renderObjectTools(item) {
+    const bar = $('#object-tools');
+    const activeAction = bar.contains(document.activeElement) ? document.activeElement.dataset.action : null;
     bar.replaceChildren();
-    const item=cy?.getElementById(selected[tab]||'')?.data('record');
-    function button(text,action,disabled=false,active=false){
-      const b=make('button',active?'active':'',text);
-      b.disabled=disabled;b.onclick=()=>{action();filterGraph();search();};bar.append(b);
+    function action(key, text, run, disabled = false) {
+      const button = make('button', '', text);
+      button.dataset.action = key;
+      button.disabled = disabled;
+      button.onclick = run;
+      bar.append(button);
+      if (key === activeAction && !disabled) button.focus();
     }
-    if(!types){
-      const target=focusId??(item&&!item.links&&item.a===undefined?item.id:null);
-      if(focusId!==null)bar.append(make('strong','','聚焦 '+focusId));
-      for(const distance of [1,2])button(distance===1?'一跳':'二跳',()=>{
-        focusOn(target,distance);
-      },target==null,focusId!==null&&hops===distance);
-      if(focusId!==null&&item&&item.a===undefined&&item.id!==focusId)button('聚焦所选',()=>focusOn(item.id,hops));
-      if(focusId!==null)button('返回全图',()=>{folded.equipment=previousFolds;focusId=null;filter='all';renderFilters();});
-      aggregateMenu(bar);
-      if(item?.members){
-        const b=make('button','','展开'+item.kind);
-        b.onclick=()=>expandGroup(item);bar.append(b);
+    if (item?.members) {
+      action('expand-group', '展开本组', () => {closeDrawers();expandGroup(item);});
+    } else if (item && item.a === undefined) {
+      const types = tab === 'type';
+      const id = item.id;
+      if (trees[tab].children.get(id)?.length && (types || activeRelations.has('CONTAINS'))) {
+        const closed = folded[tab].has(id);
+        action('branch', (closed ? '展开' : '收起') + (types ? '子类' : '部件'), () => {
+          if (closed) folded[tab].delete(id); else folded[tab].add(id);
+          updateGraph();
+        });
       }
     }
-    const ids=branches(tab), key=item?.id;
-    if(ids.length&&(types||(!grouping&&ids.includes(key)&&['all','CONTAINS'].includes(filter)))){
-      const closed=folded[tab].has(key);
-      button((closed?'展开':'收起')+(types?'分支':'部件'),()=>{
-        if(closed)folded[tab].delete(key);else folded[tab].add(key);
-      },!ids.includes(key));
-    }
-    if(types){
-      button('全部展开',()=>folded.type.clear(),!folded.type.size);
-      button('仅前两级',()=>{folded.type=new Set(ids.filter(id=>!trees.type.roots.includes(id)));});
-    }
+    bar.hidden = !bar.childElementCount;
   }
+
   function projectGroups(g){
     cy.elements('.projection').remove();
-    if(!grouping)return g;
-    const view=EquipmentAggregation.project(g,grouping,expandedGroups,t=>name(nodeMaps.tbox.get(t)??{id:t,properties:[]}));
+    if (!grouping.size) return g;
+    const expanded = new Set([...expandedGroups.values()].flatMap(keys => [...keys]));
+    const view=EquipmentAggregation.project(g,grouping,expanded,t=>name(nodeMaps.tbox.get(t)??{id:t,properties:[]}));
     const keys=new Map(view.nodes.map(n=>[n.id,n.key]));
     const additions=[];
     for(const n of view.nodes)if(n.members){
@@ -652,7 +727,14 @@
     const projected=g.nodes.find(n=>n.members?.some(m=>m.key===selected[tab])||(n.members&&n.key===selected[tab]));
     if(projected)showObject(projected,scope);
     else if(!keys.has(selected[tab])&&g.nodes.length)showObject(g.nodes.find(n=>tab==='equipment'&&n.id===focusId)||g.nodes[0],scope);
-    reviewTools();
+    if (!g.nodes.length) {
+      selected[tab] = null;
+      resetDetails(tab === 'type' ? '类型详情' : '设备详情', '当前视图没有可见对象', '', '◇');
+    }
+    renderViewTools();
+    const item = cy.getElementById(selected[tab] || '').data('record');
+    renderObjectTools(item);
+    renderFocusMenu(item);
     $('#graph-empty').hidden=!!g.nodes.length;
     $('#graph-empty').textContent='当前视图没有可见节点';
     cy.resize();routeEquipment(cy);fit();
@@ -660,47 +742,80 @@
     for(const rel of Object.keys(relationStyles))if(relations.has(rel)){const st=relationStyles[rel],span=make('span'),line=make('i',st.dash?'dashed':'');line.style.setProperty('--line',st.color);span.append(line,document.createTextNode(st.name));$('#legend').append(span);}
     $('#legend').hidden=!relations.size;
     $('#graph-hint').textContent=`${g.nodes.length} 个${tab==='type'?'类型':g.nodes.some(n=>n.members)?'节点':'设备'} · ${cy.edges().not('.filtered').length} 条${tab==='type'?'继承':'关系'}`;
+    if (tab === 'equipment' && focusId !== null && g.nodes.length === 1) $('#graph-hint').textContent += ' · 所选关系下无邻居';
   }
-  function renderFilters() {
-    const counts=new Map();for(const edge of model.abox.edges)counts.set(edge.labels[0],(counts.get(edge.labels[0])||0)+1);
-    const options=[['all','全部',model.abox.edges.length],...Object.entries(relationStyles).filter(([r])=>counts.has(r)).map(([r,st])=>[r,st.name,counts.get(r)])];
-    const menu=$('#filter-menu');
-    function apply(rel){
-      resetGroups();filter=rel;focusId=null;folded.equipment.clear();
-      renderFilters();filterGraph();search();
+  function setupRelationMenu() {
+    function option(text, count, relation) {
+      const label = make('label');
+      const input = make('input');
+      input.type = 'checkbox';
+      if (relation) input.dataset.relation = relation;
+      label.append(input, make('span', '', text), make('small', '', count));
+      $('#relation-options').append(label);
+      return input;
     }
-    menu.replaceChildren();$('#filters').replaceChildren();
-    for(const [rel,caption,count] of options){
-      const text=caption+' '+count;
-      const option=make('option','',text);option.value=rel;menu.append(option);
-      const b=make('button','filter'+(filter===rel?' active':''),text);
-      b.dataset.relation=rel;b.setAttribute('aria-pressed',String(filter===rel));
-      b.onclick=()=>apply(rel);$('#filters').append(b);
+    const selectAll = option('全部关系', model.abox.edges.length);
+    const choices = relationTypes.map(relation => option(relationStyles[relation].name, relationCounts.get(relation), relation));
+    function updateDraft() {
+      const count = choices.filter(input => input.checked).length;
+      selectAll.checked = count === choices.length;
+      selectAll.indeterminate = count > 0 && count < choices.length;
+      $('#apply-relations').disabled = count === 0;
+      $('#relation-empty').hidden = count !== 0;
     }
-    menu.value=filter;menu.onchange=()=>apply(menu.value);
+    selectAll.onchange = () => {
+      for (const input of choices) input.checked = selectAll.checked;
+      updateDraft();
+    };
+    for (const input of choices) input.onchange = updateDraft;
+    $('#cancel-relations').onclick = () => closePopup(true);
+    $('#apply-relations').onclick = () => {
+      const next = new Set(choices.filter(input => input.checked).map(input => input.dataset.relation));
+      closePopup(true);
+      if (!next.size || (next.size === activeRelations.size && [...next].every(relation => activeRelations.has(relation)))) return;
+      if (grouping.size) toast('已更新关系，串并联聚合已取消');
+      resetGroups();
+      activeRelations = next;
+      updateGraph();
+    };
+    return () => {
+      for (const input of choices) input.checked = activeRelations.has(input.dataset.relation);
+      updateDraft();
+    };
   }
-  function search() {
+
+  function search(recenter = true) {
     const q=$('#search').value.trim().toLowerCase(),message=$('#search-result');
     if(tab==='rules'){
       let matches=0;all('.rule-card').forEach(c=>{const hit=!q||c.dataset.search?.includes(q);c.classList.toggle('no-match',!hit);if(hit)matches++;});message.hidden=!q;message.textContent=q?`找到 ${matches} 个规则分组`:'';return;
     }
-    if(!cy)return;
+    if(!cy || !model.graph_available){message.hidden=true;return;}
     cy.elements().removeClass('search-match search-dim');all('.list-row').forEach(b=>b.classList.remove('search-hit'));
     if(!q){message.hidden=true;return;}
     const hit=e=>{const r=e.data('record');return [r.id,name(r),r.labels.join(' ')].some(v=>String(v||'').toLowerCase().includes(q));};
     const matches=cy.elements().not('.filtered').filter(hit);
     const hidden=cy.elements('.filtered').filter(hit).length;
-    message.hidden=false;message.textContent=`当前视图找到 ${matches.length} 个对象`+(hidden?` · 另有 ${hidden} 个已隐藏，请切回全部并展开`:'');
-    if(matches.length){cy.elements().not('.filtered').addClass('search-dim');matches.removeClass('search-dim').addClass('search-match');matches.connectedNodes().removeClass('search-dim');const nodes=matches.nodes();if(nodes.length)cy.animate({center:{eles:nodes},duration:180});}
+    message.hidden=false;message.textContent=`当前视图找到 ${matches.length} 个对象`;
+    if (hidden) {
+      const hint = tab === 'type' ? '可展开类型树或从列表定位' :
+        focusId !== null ? '可退出聚焦扩大范围' :
+        !allRelations() || grouping.size ? '可恢复默认视图扩大范围，折叠设备可从列表定位' : '折叠设备可从列表定位';
+      message.textContent += ` · 另有 ${hidden} 个已隐藏，${hint}`;
+    }
+    if(matches.length){cy.elements().not('.filtered').addClass('search-dim');matches.removeClass('search-dim').addClass('search-match');matches.connectedNodes().removeClass('search-dim');const nodes=matches.nodes();if(nodes.length&&recenter)cy.animate({center:{eles:nodes},duration:180});}
     all('.list-row').forEach(b=>b.classList.toggle('search-hit',b.dataset.search.includes(q)));
   }
   function switchTab(next) {
-    tab=next;closeDrawers();document.body.classList.toggle('rules-view',next==='rules');
+    closePopup();tab=next;closeDrawers();document.body.classList.toggle('rules-view',next==='rules');
     all('[data-tab]').forEach(b=>{const active=b.dataset.tab===next;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;});
     $('#graph-panel').hidden=next==='rules';$('#rules-panel').hidden=next!=='rules';$('#graph-panel').setAttribute('aria-labelledby',next+'-tab');
-    $('#review-bar').hidden=next==='rules'||!model.graph_available;
-    $('#review-tools').hidden=next==='rules'||!model.graph_available;$('#filters').hidden=next!=='equipment'||!model.graph_available;$('#export-png').disabled=next==='rules'||!model.graph_available;
-    $('#search').placeholder=next==='rules'?'⌕ 搜索规则 ID 或原文':'⌕ 搜索设备、类型或关系 ID';
+    $('#review-bar').hidden=next!=='rules'&&!model.graph_available;
+    renderViewTools();
+    renderFocusMenu();
+    $('#export-png').disabled=next==='rules'||!model.graph_available;
+    const searchLabel = {equipment: '搜索设备、关系名称或 ID', type: '搜索类型名称或 ID', rules: '搜索规则 ID 或原文'}[next];
+    $('#search').placeholder = searchLabel;
+    $('#search').setAttribute('aria-label', searchLabel);
     renderLists();
     if(next==='rules'){if(cy)cy.unmount();const first=model.rules.groups[0];if(first)showRule(first);else resetDetails('规则视图','无可视化规则','','ƒ');}
     else mountGraph();search();
@@ -754,24 +869,80 @@
   for(const [key,value]of Object.entries(model.counts))$('#total-'+key).textContent=value===null?'—':value;
   $('#equipment-count').textContent=model.counts.equipment??'—';$('#type-count').textContent=model.counts.types??'—';
   all('[data-tab]').forEach(b=>{b.onclick=()=>switchTab(b.dataset.tab);b.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const tabs=all('[data-tab]'),i=tabs.indexOf(b);const index=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;switchTab(tabs[index].dataset.tab);tabs[index].focus();}};});
-  $('#search').oninput=search;$('#search').onkeydown=e=>{if(e.key==='Escape'){$('#search').value='';search();}};
+  $('#search').oninput=()=>search();$('#search').onkeydown=e=>{if(e.key==='Escape'){$('#search').value='';search();}};
   $('#show-navigation').onclick=()=>openDrawer('#navigation','nav-open',$('#show-navigation'));
   $('#show-details').onclick=()=>openDrawer('#details','details-open',$('#show-details'));
   all('.drawer-close,.scrim').forEach(e=>e.onclick=closeDrawers);
   document.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && popupTrigger){e.preventDefault();closePopup(true);return;}
     if(e.key==='Escape')closeDrawers();
     const drawer=document.querySelector('.drawer-open');
     if(e.key==='Tab'&&drawer){const focusable=Array.from(drawer.querySelectorAll('button:not([disabled]),input:not([disabled])'));const first=focusable[0],last=focusable[focusable.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}
   });
-  $('#fit-graph').onclick=fit;$('#fit-small').onclick=fit;
-  $('#relayout').onclick=()=>{if(tab!=='rules'){filterGraph();search();}};
+  $('#fit-small').onclick=fit;
+  $('#relayout').onclick=()=>{closePopup(true);updateGraph();};
   $('#zoom-in').onclick=()=>{if(cy)cy.zoom({level:Math.min(cy.maxZoom(),cy.zoom()*1.2),renderedPosition:{x:cy.width()/2,y:cy.height()/2}});};
   $('#zoom-out').onclick=()=>{if(cy)cy.zoom({level:Math.max(cy.minZoom(),cy.zoom()/1.2),renderedPosition:{x:cy.width()/2,y:cy.height()/2}});};
-  $('#export-png').onclick=exportPNG;
+  $('#export-png').onclick=()=>{closePopup(true);exportPNG();};
+  const resetRelationDraft = setupRelationMenu();
+  for (const trigger of all('[data-popup]')) trigger.onclick = () => {
+    const wasOpen = trigger === popupTrigger;
+    closePopup();
+    if (wasOpen) return;
+    if (trigger.id === 'relation-trigger') resetRelationDraft();
+    popupTrigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
+    const panel = $('#' + trigger.dataset.popup);
+    panel.hidden = false;
+    panel.querySelector('input:checked:not([disabled]), button:not([disabled])')?.focus();
+  };
+  document.addEventListener('click', event => {
+    if (popupTrigger && !popupTrigger.parentElement.contains(event.target)) closePopup();
+  });
+  document.addEventListener('focusin', event => {
+    if (popupTrigger && !popupTrigger.parentElement.contains(event.target)) closePopup();
+  });
+  for (const checkbox of all('[name="aggregation"]')) {
+    checkbox.onchange = () => changeAggregation(checkbox.value, checkbox.checked);
+  }
+  function viewCommand(id, action) {
+    $(id).onclick = () => {
+      closePopup(true);
+      action();
+      updateGraph();
+    };
+  }
+  viewCommand('#default-depth', () => {folded.type = new Set(defaultTypeFolds);});
+  viewCommand('#expand-types', () => folded.type.clear());
+  function restoreDefaultView() {
+    closePopup(true);
+    activeRelations = new Set(relationTypes);
+    folded.equipment = defaultFolds();
+    assemblyBaseline = null;
+    resetGroups();
+    focusId = previousFolds = null;
+    filterGraph();
+    search(false);
+  }
+  $('#reset-view').onclick = restoreDefaultView;
+  $('#reset-view-compact').onclick = restoreDefaultView;
+  for (const radio of all('[name="focus"]')) radio.onclick = () => {
+    const distance = Number(radio.value);
+    if (distance) {
+      const item = cy.getElementById(selected.equipment || '').data('record');
+      const target = focusTarget(item);
+      if (target === null || !focusOn(target, distance)) return;
+    } else if (focusId !== null) {
+      folded.equipment = previousFolds;
+      focusId = previousFolds = null;
+    }
+    closePopup(true);
+    updateGraph();
+  };
   let lastWidth=innerWidth;
   new ResizeObserver(()=>{if(cy&&tab!=='rules'){cy.resize();if(Math.abs(lastWidth-innerWidth)>120){lastWidth=innerWidth;fit();}}}).observe($('#graph-panel'));
-  window.addEventListener('resize',closeDrawers);
-  renderRules();renderFilters();
+  window.addEventListener('resize',()=>{closeDrawers();closePopup();});
+  renderRules();
   if(!model.graph_available){document.body.classList.add('graph-unavailable');$('#cy').hidden=true;$('#graph-empty').hidden=false;$('#graph-empty').textContent='模型文件缺失、无法解析或存在结构错误，未构造部分拓扑。请点击模型名称旁的校验状态查看诊断。';$('#graph-hint').hidden=true;$('#legend').hidden=true;$('.graph-tools').hidden=true;}
   else if(!model.abox.nodes.length){$('#graph-empty').hidden=false;$('#graph-empty').textContent='当前模型没有设备节点。';}
   switchTab('equipment');
