@@ -23,6 +23,7 @@
     THERMAL: {name:'热力连接',color:'#cd7771'},
     MAGNETIC: {name:'磁路连接',color:'#569ba0'},
     COMMUNICATION: {name:'通信连接',color:'#9b78c2'},
+    DETECTION: {name:'检测连接',color:'#7f9c65',dash:true},
     IS_A: {name:'类型继承',color:'#8ba99f'}
   });
   const palette = ['#7796a6','#8f9a6a','#bd8f79','#7e87ab'];
@@ -474,7 +475,7 @@
   const edgeColor=e=>relationStyles[e.data('relation')]?.color || '#8296a3';
   const styles=[
     {selector:'node',style:{shape:'round-rectangle',width:e=>e.data('scope')==='abox'?190:230,height:nodeHeight,'background-color':'#fff','border-color':'#dce4eb','border-width':1.2,'background-image':'data(image)','background-fit':'contain','background-width':'100%','background-height':'100%','background-image-containment':'inside','overlay-opacity':0}},
-    {selector:'edge',style:{'curve-style':'bezier','control-point-step-size':66,width:2,'line-color':edgeColor,'target-arrow-color':edgeColor,'target-arrow-shape':e=>e.data('record').directed?'triangle':'none','arrow-scale':0.8,'line-style':e=>e.data('relation')==='CONTAINS'?'dashed':'solid',label:'data(caption)','font-size':11,color:edgeColor,'text-background-color':'#f9fbfc','text-background-opacity':0.95,'text-background-padding':4,'text-background-shape':'round-rectangle','source-label':'data(portA)','target-label':'data(portB)','source-text-offset':20,'target-text-offset':20,'source-text-margin-x':e=>e.data('routePortX')||0,'target-text-margin-x':e=>e.data('routePortX')||0,'source-text-margin-y':e=>e.data('routePortY')??13,'target-text-margin-y':e=>e.data('routePortY')??13,'text-margin-x':e=>e.data('routeLabelX')||0,'text-margin-y':e=>e.data('routeLabelY')??-8,'overlay-opacity':0}},
+    {selector:'edge',style:{'curve-style':'bezier','control-point-step-size':66,width:2,'line-color':edgeColor,'target-arrow-color':edgeColor,'target-arrow-shape':e=>e.data('record').directed?'triangle':'none','arrow-scale':0.8,'line-style':e=>relationStyles[e.data('relation')]?.dash?'dashed':'solid',label:'data(caption)','font-size':11,color:edgeColor,'text-background-color':'#f9fbfc','text-background-opacity':0.95,'text-background-padding':4,'text-background-shape':'round-rectangle','source-label':'data(portA)','target-label':'data(portB)','source-text-offset':20,'target-text-offset':20,'source-text-margin-x':e=>e.data('routePortX')||0,'target-text-margin-x':e=>e.data('routePortX')||0,'source-text-margin-y':e=>e.data('routePortY')??13,'target-text-margin-y':e=>e.data('routePortY')??13,'text-margin-x':e=>e.data('routeLabelX')||0,'text-margin-y':e=>e.data('routeLabelY')??-8,'overlay-opacity':0}},
     {selector:'edge[relation="IS_A"]',style:{'curve-style':'round-taxi','taxi-direction':'horizontal','taxi-turn':'50%','taxi-radius':12,'taxi-turn-min-distance':18}},
     {selector:'edge.route-directed',style:{'curve-style':e=>e.data('routeDirectedStyle')||'round-taxi','source-endpoint':'outside-to-node','target-endpoint':'outside-to-node','taxi-direction':'vertical','taxi-radius':12}},
     {selector:'edge.route-straight',style:{'curve-style':'straight','source-endpoint':e=>e.data('routeSourceEndpoint')||'outside-to-node','target-endpoint':e=>e.data('routeTargetEndpoint')||'outside-to-node'}},

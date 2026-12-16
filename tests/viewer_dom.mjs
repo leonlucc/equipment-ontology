@@ -32,14 +32,14 @@ window.eval(fs.readFileSync(path.join(root,'assets/topology/viewer.js'),'utf8'))
 const doc=window.document,$=s=>doc.querySelector(s),all=s=>[...doc.querySelectorAll(s)];
 try {
   assert.equal(instances.length,1);const equipment=instances[0];
-  assert.equal(equipment.nodes().length,7);assert.equal(equipment.edges().length,12);
+  assert.equal(equipment.nodes().length,8);assert.equal(equipment.edges().length,17);
   assert.ok(equipment.nodes().every(n=>n.width()===190));
   const assembly=equipment.nodes('.assembly')[0];
-  assert.equal(assembly.data('badge'),'总成 6');
+  assert.equal(assembly.data('badge'),'总成 7');
   assert.ok(assembly.hasClass('open'));
   const toggleAssembly=text=>all('#review-tools button').find(b=>b.textContent===text).click();
   toggleAssembly('收起部件');
-  assert.equal(assembly.data('badge'),'总成 6');
+  assert.equal(assembly.data('badge'),'总成 7');
   assert.ok(!assembly.hasClass('open'));
   toggleAssembly('展开部件');
   assert.ok(assembly.hasClass('open'));
@@ -47,7 +47,7 @@ try {
   assert.ok(composition.every(e=>e.hasClass('route-directed')));
   assert.ok(composition.every(e=>e.data('routeSourceEndpoint')==='outside-to-node'&&e.data('routeTargetEndpoint')==='outside-to-node'));
   assert.ok(composition.every(e=>e.data('record').directed));
-  assert.equal(new Set(composition.map(e=>e.data('record').id)).size,6);
+  assert.equal(new Set(composition.map(e=>e.data('record').id)).size,7);
   const mechanical=equipment.edges().filter(e=>e.data('record').id==='R007')[0];
   assert.equal(mechanical.style('curve-style'),'straight');
   const fluidPair=equipment.edges().filter(e=>['R009','R010'].includes(e.data('record').id));
@@ -66,7 +66,7 @@ try {
   await new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)));
   assert.equal(mechanical.style('curve-style'),'straight');
 
-  assert.equal($('#total-types').textContent,'9');assert.equal($('#total-rules').textContent,'2');
+  assert.equal($('#total-types').textContent,'11');assert.equal($('#total-rules').textContent,'2');
   assert.ok(!doc.body.textContent.includes('加载本体模型'));assert.ok(!doc.body.textContent.includes('导出本体模型'));
   assert.equal($('#properties-title').textContent,'静态属性');
   assert.equal($('#object-properties h4').textContent,'变量绑定');
@@ -89,7 +89,7 @@ try {
   assert.equal($('#object-properties h4'),null);
   assert.ok($('#object-properties').textContent.includes('4000 mm'));
   $('[data-relation="FLUID"]').click();
-  assert.equal(equipment.edges().filter(e=>e.style('display')!=='none').length,3);
+  assert.equal(equipment.edges().filter(e=>e.style('display')!=='none').length,5);
   const parallels=equipment.edges().filter(e=>['R009','R010'].includes(e.data('record').id));
   assert.equal(parallels.length,2);assert.deepEqual(parallels.map(e=>e.data('portA')),['A','B']);
   assert.equal($('#legend').textContent,'流体连接');
@@ -98,7 +98,7 @@ try {
   assert.equal(equipment.edges('.search-match')[0].data('record').id,'R009');
   $('#search').value='';$('#search').dispatchEvent(new window.Event('input'));
   $('[data-tab="type"]').click();assert.equal(instances.length,2);
-  const types=instances[1];assert.equal(types.nodes().length,9);assert.equal(types.edges().length,8);assert.ok(types.nodes().every(n=>n.width()===230));
+  const types=instances[1];assert.equal(types.nodes().length,11);assert.equal(types.edges().length,10);assert.ok(types.nodes().every(n=>n.width()===230));
   assert.ok(types.nodes().every(n=>n.height()===76&&decodeURIComponent(n.data('image')).includes('viewBox="0 0 230 76"')));
   assert.ok(types.edges().every(e=>e.style('curve-style')==='round-taxi'));
   all('[data-kind="type"]').find(b=>b.textContent.includes('HydraulicHoist')).click();
@@ -119,7 +119,7 @@ try {
   assert.equal(all('.rule-card').length,2);
   const first=all('.rule-card')[0];
   assert.ok(first.textContent.includes('part_of'));
-  assert.equal(types.edges().filter(e=>e.data('record').implicit).length,7);
+  assert.equal(types.edges().filter(e=>e.data('record').implicit).length,8);
   const constraint=all('.rule-card')[1];
   assert.ok(constraint.textContent.includes('HOIST_MISSING_CYLINDER'));
   const raw=constraint.querySelector('details');raw.open=true;
@@ -128,10 +128,10 @@ try {
   assert.equal(all('.rule-card:not(.no-match)').length,1);
   $('#search').value='';$('#search').dispatchEvent(new window.Event('input'));
   $('[data-tab="equipment"]').click();assert.equal(instances.length,2);assert.equal($('#export-png').disabled,false);
-  assert.equal(equipment.edges().filter(e=>e.style('display')!=='none').length,3); // per-view state preserved
+  assert.equal(equipment.edges().filter(e=>e.style('display')!=='none').length,5); // per-view state preserved
   const toggle=all('[data-kind="equipment"]')[0].querySelector('.tree-root');toggle.click();
   assert.equal(all('[data-kind="equipment"]').length,1);
-  all('[data-kind="equipment"]')[0].querySelector('.tree-root').click();assert.equal(all('[data-kind="equipment"]').length,7);
+  all('[data-kind="equipment"]')[0].querySelector('.tree-root').click();assert.equal(all('[data-kind="equipment"]').length,8);
   $('#validation-status').click();assert.ok($('#validation-dialog').open);
   assert.ok($('#validation-content').textContent.includes('领域规则：已完成'));
   $('#close-validation').click();assert.ok(!$('#validation-dialog').open);

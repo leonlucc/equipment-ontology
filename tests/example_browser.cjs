@@ -51,18 +51,18 @@ async function verify(p) {
   }
   await p.setViewportSize({width:1700,height:980});
   const open=dir=>p.goto(pathToFileURL(path.resolve(__dirname,'../assets/examples',dir,'visualization/topology.html')).href);
-  await open('hydraulic-hoist');await check(7,12);
+  await open('hydraulic-hoist');await check(8,17);
   assert.deepEqual(await p.locator('.tab').allTextContents(),['设备视图','类型视图','规则视图']);
   await filter('MECHANICAL');await check(2,1);
   await filter('all');
-  await select('P01');await btn('一跳');await check(4,5);
-  await btn('二跳');await check(7,12);
+  await select('P01');await btn('一跳');await check(5,8);
+  await btn('二跳');await check(8,17);
   await btn('返回全图');
   await p.setViewportSize({width:390,height:844});
-  await filter('FLUID');await check(3,3);
+  await filter('FLUID');await check(4,5);
   await p.setViewportSize({width:1700,height:980});
   await group('总成');await check(1,0);
-  await group('open');await check(7,12);
+  await group('open');await check(8,17);
   await open('stepper-motor');await check(1,0);
   await p.click('#type-tab');await check(2,1);
   await btn('全部展开');await check(3,2);

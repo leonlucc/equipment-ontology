@@ -49,6 +49,16 @@ types:
     name: 控制器
   Sensor:
     name: 传感器
+  LinearPositionSensor:
+    name: 直线位移传感器
+    extends: [Sensor]
+    variables:
+      position_actual:
+        name: 实测行程
+        data_type: number
+        unit: mm
+  HydraulicTank:
+    name: 液压油箱
   HydraulicHoist:
     name: 液压启闭机
     attributes:
@@ -71,7 +81,7 @@ types:
         maximum: 100
       opening_actual:
         name: 实际开度
-        description: 闸门全关时为 0%，全开时为 100%
+        description: 控制器根据液压缸实测行程和开度标定换算，闸门全关时为 0%，全开时为 100%
         data_type: number
         unit: "%"
         minimum: 0

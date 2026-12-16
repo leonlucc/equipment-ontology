@@ -136,7 +136,7 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 | EO-010 | `INVALID_ABOX_DECLARATION` | ABox 声明 EquipmentType 节点或 IS_A 关系 |
 | EO-010 | `MISSING_EQUIPMENT_LABEL` | ABox 节点缺少 Equipment |
 | EO-010 | `INVALID_RELATION_LABEL_COUNT` | 关系语义标签数量不为 1 |
-| EO-010 | `INVALID_RELATION_DIRECTION` | CONTAINS 使用无向边 |
+| EO-010 | `INVALID_RELATION_DIRECTION` | CONTAINS 或 DETECTION 使用无向边 |
 | EO-011 | `INTEGER_PRECISION_LOSS` | 数学整数无法精确映射；包括数值为整数的小数及科学记数形式 |
 | EO-011 | `NON_FINITE_NUMBER` | 非有限数值；PG 数值语法不接受 NaN/Infinity，该原因作为映射层防御检查保留 |
 | EO-011 | `NUMBER_OVERFLOW` | binary64 溢出或无法完成数值转换 |

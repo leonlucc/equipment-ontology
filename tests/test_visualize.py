@@ -67,13 +67,22 @@ types:
         model = v.ROOT / 'assets/examples/hydraulic-hoist'
         inputs = v.snapshot(model)
         data = v.build_data(model, inputs, v.validator.validate(model, engine='__missing_souffle__'))
-        self.assertEqual(data['counts'], dict(equipment=7, relationships=12, types=9, rules=2))
+        self.assertEqual(data['counts'], dict(equipment=8, relationships=17, types=11, rules=2))
         self.assertEqual(data['model']['name'], '液压启闭机')
         fluid = [e for e in data['abox']['edges'] if {e['a'], e['b']} == {'C01', 'V01'}]
         self.assertEqual([e['id'] for e in fluid], ['R009', 'R010'])
         self.assertEqual([v.property_values(e, 'port_a') for e in fluid], [['A'], ['B']])
         connections = [e for e in data['abox']['edges'] if v.property_values(e, 'line_id') == ['L01']]
-        self.assertEqual(len(connections), 2)
+        self.assertEqual([(e['a'], e['b'], e['labels']) for e in connections], [
+            ('K01', 'S01', ['ELECTRICAL']), ('K01', 'S01', ['COMMUNICATION']),
+        ])
+        detection = [e for e in data['abox']['edges'] if e['labels'] == ['DETECTION']]
+        self.assertEqual([(e['a'], e['b'], e['directed']) for e in detection], [('S01', 'C01', True)])
+        tank_lines = [e for e in data['abox']['edges'] if e['labels'] == ['FLUID'] and 'T01' in (e['a'], e['b'])]
+        self.assertEqual([(e['a'], v.property_values(e, 'port_a'),
+                           e['b'], v.property_values(e, 'port_b')) for e in tank_lines], [
+            ('T01', ['SUCTION'], 'P01', ['IN']), ('V01', ['T'], 'T01', ['RETURN']),
+        ])
         pump = next(n for n in data['abox']['nodes'] if n['id'] == 'P01')
         self.assertEqual(v.property_values(pump, 'source_ref'), ['设备清册:第3页', '技术手册:第12页'])
 

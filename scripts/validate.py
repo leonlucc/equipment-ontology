@@ -343,8 +343,9 @@ def inspect_abox(rows, text, path, diags):
                 issue(10, 'Relationship must have exactly one semantic label.', 'INVALID_RELATION_LABEL_COUNT')
             if 'IS_A' in labels:
                 issue(10, 'ABox must not declare inheritance.', 'INVALID_ABOX_DECLARATION')
-            if 'CONTAINS' in labels and row['direction'] != '->':
-                issue(10, 'CONTAINS must be directed.', 'INVALID_RELATION_DIRECTION')
+            for label in ('CONTAINS', 'DETECTION'):
+                if label in labels and row['direction'] != '->':
+                    issue(10, f'{label} must be directed.', 'INVALID_RELATION_DIRECTION')
         else:
             if 'EquipmentType' in labels:
                 issue(10, 'ABox must not declare type nodes.', 'INVALID_ABOX_DECLARATION')
