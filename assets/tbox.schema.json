@@ -1,11 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "设备本体 TBox 2.0",
+  "title": "设备本体 TBox",
   "type": "object",
-  "required": ["version", "types"],
+  "required": ["types"],
   "additionalProperties": false,
   "properties": {
-    "version": {"const": "2.0"},
     "binding_template": {"$ref": "#/$defs/bindingTemplate"},
     "types": {
       "type": "object",

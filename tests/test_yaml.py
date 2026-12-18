@@ -15,8 +15,7 @@ class YamlTests(unittest.TestCase):
         self.pg = self.path / 'abox.pg'
         self.dl = self.path / 'tbox.dl'
         self.pg.write_text('x :Equipment :Child name:"X" speed:5 binding_actual:"plc1"\n')
-        self.base = '''version: "2.0"
-types:
+        self.base = '''types:
   Equipment:
     name: 设备
     attributes:
@@ -83,7 +82,6 @@ types:
         for old, new in [
             ('range: {max: 10}', 'maximum: 10'),
             ('data_type: string, required: true', 'data_type: string, range: {min: 0}'),
-            ('version: "2.0"', 'version: "1.0"'),
         ]:
             self.yaml.write_text(self.base.replace(old, new))
             self.expect('INVALID_SCHEMA')
@@ -295,7 +293,7 @@ types:
         self.assertEqual(props[1]['unit'], 'rpm')
         self.assertEqual(props[2]['variable'], 'actual')
         self.assertEqual([e['implicit'] for e in data['tbox']['edges']], [True, False])
-        self.assertEqual(data['tbox']['nodes'][1]['source']['line'], 7)
+        self.assertEqual(data['tbox']['nodes'][1]['source']['line'], 6)
         self.yaml.write_text('types: {}')
         _, data = visualize.generate(self.path)
         self.assertFalse(data['graph_available'])

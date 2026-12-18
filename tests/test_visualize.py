@@ -45,8 +45,7 @@ class ViewerTests(unittest.TestCase):
 
     def write(self, abox):
         (self.path / 'abox.pg').write_text(abox, encoding='utf-8')
-        (self.path / 'tbox.yaml').write_text('''version: "2.0"
-types:
+        (self.path / 'tbox.yaml').write_text('''types:
   Equipment:
     name: 设备
     attributes:

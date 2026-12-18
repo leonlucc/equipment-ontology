@@ -1,4 +1,3 @@
-version: "2.0"
 binding_template: "plc_01.{id}.{variable}"
 
 types:

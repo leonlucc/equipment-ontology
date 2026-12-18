@@ -9,8 +9,7 @@ from unittest.mock import patch
 
 from scripts import validate as v
 
-TBOX = '''version: "2.0"
-types:
+TBOX = '''types:
   Equipment:
     name: 设备
     attributes:
@@ -229,10 +228,29 @@ R:: "node id" -- "node id" :FLUID "a:b":false
 
     def test_cli_exit_and_json(self):
         self.write(abox='M :Equipment\nM :Equipment\n')
-        result = subprocess.run([sys.executable, str(v.ROOT / 'scripts/validate.py'), str(self.root)],
-                                capture_output=True, text=True)
+        command = [sys.executable, str(v.ROOT / 'scripts/validate.py'), str(self.root)]
+        result = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(json.loads(result.stdout)['status'], 'failed')
+        report = json.loads(result.stdout)
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['skill_version'], v.read_skill_version(v.ROOT / 'SKILL.md'))
+        result = subprocess.run(command + ['--format', 'text'], capture_output=True, text=True)
+        self.assertIn(f"Skill version: {report['skill_version']}", result.stdout)
+
+    def test_skill_version_is_read_from_skill_metadata(self):
+        skill = self.root / 'SKILL.md'
+        skill.write_text('---\nmetadata:\n  version: "9.8.7"\n---\n# Test skill\n')
+        with patch.object(v, 'ROOT', self.root):
+            self.assertEqual(self.report()['skill_version'], '9.8.7')
+            skill.unlink()
+            report = self.report()
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertIsNone(report['skill_version'])
+        self.assertEqual(self.diagnostic(report, 'EO-027')['file'], str(skill))
+
+    def test_model_version_is_rejected(self):
+        self.write(tbox=TBOX + 'version: "0.5.0"\n')
+        self.diagnostic(self.report(), 'EO-022')
 
     @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
     def test_real_souffle_public_rules(self):
@@ -243,7 +261,7 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.diagnostic(v.validate(self.root), 'EO-015')
         self.write(abox='M :Equipment\nR: M -> M :CONTAINS\n')
         self.diagnostic(v.validate(self.root), 'EO-016')
-        self.write(tbox='version: "2.0"\ntypes: {Motor: {name: 电动机}}\n')
+        self.write(tbox='types: {Motor: {name: 电动机}}\n')
         self.diagnostic(v.validate(self.root), 'EO-022')
         self.write(abox='A :Equipment\nB :Equipment\nC :Equipment\n'
                          'R1: A -> C :CONTAINS\nR2: B -> C :CONTAINS\n')

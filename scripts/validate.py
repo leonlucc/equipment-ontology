@@ -514,11 +514,33 @@ def evaluate(tbox, abox, engine, timeout, diags, program=None, derived=None):
         return False, []
 
 
+def read_skill_version(path):
+    import yaml
+
+    source = path.read_text(encoding='utf-8')
+    header, boundary, _ = source.removeprefix('---\n').partition('\n---\n')
+    if not source.startswith('---\n') or not boundary:
+        raise ValueError('Missing YAML front matter in SKILL.md.')
+    try:
+        version = yaml.safe_load(header)['metadata']['version']
+    except (yaml.YAMLError, KeyError, TypeError) as exc:
+        raise ValueError('Cannot read metadata.version in SKILL.md.') from exc
+    if not isinstance(version, str) or not re.fullmatch(r'(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}', version):
+        raise ValueError('SKILL.md metadata.version must be a MAJOR.MINOR.PATCH string.')
+    return version
+
+
 def validate(model, engine='souffle', timeout=30):
     model = Path(model)
     diags = []
     checks = {'structure': 'not_run', 'topology': 'not_run', 'mapping': 'not_run', 'public_rules': 'not_run',
               'domain_rules': 'not_applicable'}
+    skill_path = ROOT / 'SKILL.md'
+    skill_version = None
+    try:
+        skill_version = read_skill_version(skill_path)
+    except (OSError, ValueError, ImportError) as exc:
+        emit(diags, 27, str(exc), skill_path)
     yaml_path = model / 'tbox.yaml'
     domain_path = model / 'tbox.dl'
     present = os.path.lexists(domain_path)
@@ -579,9 +601,9 @@ def validate(model, engine='souffle', timeout=30):
                 diags[-1].update(constraint_id=constraint, severity='warning' if kind == 'warning' else 'error')
     incomplete = bool(limitations) or any(d['id'] in ('EO-001', 'EO-002', 'EO-018', 'EO-019', 'EO-020', 'EO-027') for d in diags)
     status = 'incomplete' if incomplete else 'failed' if any(d['severity'] == 'error' for d in diags) else 'passed'
-    return {'status': status, 'diagnostics': diags, 'checks': checks, 'derived': derived,
-            'limitations': limitations,
-            'scope': 'TBox 2.0; external bindings and engineering facts require review.'}
+    return {'status': status, 'skill_version': skill_version, 'diagnostics': diags, 'checks': checks,
+            'derived': derived, 'limitations': limitations,
+            'scope': 'TBox and ABox validation; external bindings and engineering facts require review.'}
 
 
 def main():
@@ -598,6 +620,7 @@ def main():
         print(json.dumps(report, ensure_ascii=True, indent=2))
     else:
         print('Status: ' + report['status'])
+        print('Skill version: ' + (report['skill_version'] or 'unavailable'))
         for d in report['diagnostics']:
             print(f"{d['id']} {d['severity']} {d['file'] or '-'}:{d['line'] or '-'}:{d['column'] or '-'} {d['message']} {d['reason']}")
         print('Checks: ' + json.dumps(report['checks']))
