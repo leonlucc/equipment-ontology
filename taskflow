@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Repository workflow for contributors and agents. Run ./taskflow --help."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+
+def run(*args, capture=False):
+    result = subprocess.run(args, text=True, stdout=subprocess.PIPE if capture else None, check=True)
+    return result.stdout.strip() if capture else None
+
+
+def git(*args):
+    return run('git', *args, capture=True)
+
+
+def project(command):
+    hook = ROOT / '.taskflow/project.py'
+    require(hook.is_file(), '缺少项目适配脚本 .taskflow/project.py')
+    run(sys.executable, hook, command)
+
+
+def setup():
+    project('setup')
+    check()
+
+
+def check():
+    project('check')
+
+
+def tasks(text):
+    rows = {}
+    has_dependencies = False
+    for line in text.splitlines():
+        if not line.strip():
+            has_dependencies = False
+        if re.match(r'^\|[^|]+\|\s*(依赖|dependencies)\s*\|', line, re.I):
+            has_dependencies = True
+        if not line.startswith(('| `feat/', '| `bug/')):
+            continue
+        cells = line.split('|')
+        match = re.fullmatch(r'`((?:feat|bug)/([A-Za-z0-9][A-Za-z0-9_-]*))` \[([^]]+)\]\(#[^)]+\)', cells[1].strip())
+        require(match and len(cells) == 5, '无法解析路线图表格行 ' + line)
+        branch, key, title = match.groups()
+        require(key not in rows, '重复任务 ' + key)
+        deps = cells[2].strip()
+        rows[key] = branch, title, (re.split(r'[,，、\s]+', deps)
+                                    if has_dependencies and deps not in ('', '-', '无') else [])
+    require(rows and all(d in rows for _, _, deps in rows.values() for d in deps),
+            '路线图为空或包含未知依赖')
+    return rows
+
+
+def repository():
+    url = git('remote', 'get-url', '--push', 'origin')
+    require(url == git('remote', 'get-url', 'origin'), 'origin 拉取与推送地址不一致')
+    match = re.fullmatch(r'(?:https://github.com/|git@github.com:)([\w.-]+/[\w.-]+?)(?:\.git)?', url)
+    require(match, 'origin 应指向 GitHub 仓库')
+    return match[1]
+
+
+def snapshot(repo):
+    git('fetch', 'origin', 'refs/heads/main:refs/remotes/origin/main')
+    main = git('rev-parse', 'origin/main')
+    require(git('ls-tree', '--name-only', main, 'ROADMAP.md'),
+            'origin/main 尚无路线图。先用 ./taskflow list --local 预览，合入协作工具后再认领。')
+    rows = tasks(git('show', main + ':ROADMAP.md'))
+    refs = git('ls-remote', '--heads', 'origin', 'feat/*', 'bug/*')
+    branches = {line.split('\trefs/heads/')[1] for line in refs.splitlines()}
+    data = run('gh', 'api', '--paginate', f'repos/{repo}/pulls?base=main&state=all&per_page=100',
+               '--jq', '.[] | [.head.repo.full_name, .head.ref, .state, .merged_at, .html_url] | @json',
+               capture=True)
+    merged, opened = set(), {}
+    for line in data.splitlines():
+        source, branch, state, date, url = json.loads(line)
+        if source != repo:
+            continue
+        if date:
+            merged.add(branch)
+        elif state == 'open':
+            opened[branch] = url
+    return main, rows, branches, merged, opened
+
+
+def status(key, rows, branches, merged, opened):
+    branch, _, deps = rows[key]
+    if branch in merged:
+        return '已合并'
+    if branch in opened:
+        return '审核中 ' + opened[branch]
+    if branch in branches:
+        return '已认领'
+    missing = [d for d in deps if rows[d][0] not in merged]
+    return '等待 ' + ', '.join(missing) if missing else '可认领'
+
+
+def claim(repo, main, branch):
+    require(not git('status', '--porcelain'), '工作区有改动，请使用干净的独立工作区')
+    require(not git('branch', '--list', branch), '本地分支已存在，请先核实归属')
+    # POST creates a ref only if absent, even if two agents start at the same SHA.
+    run('gh', 'api', '--silent', '--method', 'POST', f'repos/{repo}/git/refs',
+        '-f', 'ref=refs/heads/' + branch, '-f', 'sha=' + main)
+    print('已认领', branch, '起点', main, flush=True)
+    run('git', 'switch', '--no-track', '-c', branch, main)
+    key = branch.split('/')[1]
+    text = (ROOT / 'ROADMAP.md').read_text(encoding='utf-8')
+    detail = re.search(r'^### ' + key + r' .*?(?=^<a id=|^## |^### |\Z)', text, re.M | re.S)
+    if detail:
+        print(detail[0].strip())
+
+
+def clean():
+    require(not git('diff', '--name-only') and not git('ls-files', '--others', '--exclude-standard'),
+            '存在未暂存或未跟踪文件。请先检查 git status 并仅暂存任务文件。')
+
+
+def submit(repo, main, key, row, branches, merged, opened, summary):
+    branch, title, _ = row
+    require(branch == git('branch', '--show-current') and branch in branches and branch not in merged,
+            '请在已认领且尚未合并的任务分支提交')
+    require(summary.strip(), '请说明改动、专项验收结果和未验证项')
+    clean()
+    require(not git('ls-files', '--unmerged'), '请先解决合并冲突')
+    base = git('merge-base', main, 'HEAD')
+    require(git('diff', '--cached', '--name-only', base), '相对主分支没有改动')
+    git('diff', '--cached', '--check', base)
+    tree = git('write-tree')
+    check()
+    clean()
+    require(tree == git('write-tree'), '检查期间暂存内容已变化，请重新验收')
+    subject = f'[{key}] {title}'
+    if git('diff', '--cached', '--name-only'):
+        run('git', 'commit', '-m', subject)
+    require(not git('status', '--porcelain') and tree == git('rev-parse', 'HEAD^{tree}'),
+            '提交后内容发生变化，请重新验收')
+    run('git', 'push', '-u', 'origin', 'HEAD:refs/heads/' + branch)
+    body = summary + '\n\n基础检查通过（./taskflow check）\n验证提交 ' + git('rev-parse', 'HEAD')
+    if branch in opened:
+        url = opened[branch]
+        run('gh', 'api', '--silent', '--method', 'PATCH',
+            f'repos/{repo}/pulls/' + url.rsplit('/', 1)[-1], '-f', 'body=' + body)
+        print(url)
+    else:
+        run('gh', 'pr', 'create', '--repo', repo, '--base', 'main', '--head', branch,
+            '--title', subject, '--body', body)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subs = parser.add_subparsers(dest='command', required=True)
+    for name, help_text in [('setup', '准备本地依赖并验收'), ('check', '运行基础检查')]:
+        subs.add_parser(name, help=help_text)
+    listing = subs.add_parser('list', help='列出远程任务状态')
+    listing.add_argument('--local', action='store_true', help='只看本地任务和依赖，不判断认领状态')
+    subs.add_parser('claim', help='认领并切换任务分支').add_argument('id')
+    subs.add_parser('submit', help='验收、提交暂存内容、推送并创建或更新 PR').add_argument('summary')
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    if args.command == 'setup':
+        return setup()
+    if args.command == 'check':
+        return check()
+    if args.command == 'list' and args.local:
+        for branch, title, deps in tasks((ROOT / 'ROADMAP.md').read_text(encoding='utf-8')).values():
+            print(branch, title, '依赖', ', '.join(deps) or '无')
+        return
+    repo = repository()
+    main_sha, rows, branches, merged, opened = snapshot(repo)
+    if args.command == 'list':
+        for key, (branch, title, _) in rows.items():
+            print(branch, title, status(key, rows, branches, merged, opened))
+    elif args.command == 'claim':
+        require(args.id in rows, '未知任务 ' + args.id)
+        state = status(args.id, rows, branches, merged, opened)
+        require(state == '可认领', state)
+        claim(repo, main_sha, rows[args.id][0])
+    else:
+        branch = git('branch', '--show-current')
+        key = branch.split('/')[-1]
+        require(key in rows, '当前分支不属于路线图任务')
+        submit(repo, main_sha, key, rows[key], branches, merged, opened, args.summary)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError, ValueError) as error:
+        sys.exit(str(error))
