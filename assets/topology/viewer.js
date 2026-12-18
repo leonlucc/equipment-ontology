@@ -123,10 +123,14 @@
       if (field.unit) pair('单位',field.unit);
       if (group !== 'variables') pair('必填',field.required ? '是' : '否');
       if (group === 'attributes') pair('允许多值',field.multiple ? '是' : '否');
-      for (const [attr,symbol] of [['minimum','≥'],['exclusive_minimum','>'],['maximum','≤'],['exclusive_maximum','<']]) {
-        if (attr in field) pair(symbol === '≥' || symbol === '>' ? '下限' : '上限',symbol + ' ' + field[attr]);
+      if (field.range) {
+        const range = field.range;
+        if ('min' in range) pair('下限',(range.min_inclusive === false ? '> ' : '≥ ') + range.min);
+        if ('max' in range) pair('上限',(range.max_inclusive === false ? '< ' : '≤ ') + range.max);
       }
       if (field.enum) pair('可选值',field.enum.join('、'));
+      if (field.role) pair('变量用途',field.role);
+      if (field.binding_template) pair('绑定模板',field.binding_template);
     }
     if (list.childElementCount) block.append(list);
     for (const direction of ['inputs','outputs']) {

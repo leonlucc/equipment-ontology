@@ -1,4 +1,5 @@
-version: "1.0"
+version: "2.0"
+binding_template: "plc_01.{id}.{variable}"
 
 types:
   Equipment:
@@ -16,7 +17,7 @@ types:
         name: 额定输出功率
         data_type: number
         unit: kW
-        exclusive_minimum: 0
+        range: {min: 0, min_inclusive: false}
 
   StepperMotor:
     name: 步进电机
@@ -28,19 +29,22 @@ types:
         data_type: number
         unit: deg
         required: true
-        exclusive_minimum: 0
+        range: {min: 0, min_inclusive: false}
 
     variables:
       shaft_speed_setpoint:
         name: 设定轴转速
+        role: setpoint
         data_type: number
         unit: rpm
       shaft_speed_actual:
         name: 实测轴转速
+        role: actual
         data_type: number
         unit: rpm
       shaft_speed_drop_alarm:
         name: 轴转速突降告警
+        role: alarm
         description: PLC 判定轴转速异常突降至零时触发
         data_type: boolean
 

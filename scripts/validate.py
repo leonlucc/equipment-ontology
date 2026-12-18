@@ -581,7 +581,7 @@ def validate(model, engine='souffle', timeout=30):
     status = 'incomplete' if incomplete else 'failed' if any(d['severity'] == 'error' for d in diags) else 'passed'
     return {'status': status, 'diagnostics': diags, 'checks': checks, 'derived': derived,
             'limitations': limitations,
-            'scope': 'TBox 1.0; external bindings and engineering facts require review.'}
+            'scope': 'TBox 2.0; external bindings and engineering facts require review.'}
 
 
 def main():

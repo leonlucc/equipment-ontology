@@ -74,16 +74,17 @@ def parse(text, number, numeric):
         path = tuple(error.absolute_path)
         raise Invalid(f'{".".join(map(str, path)) or "TBox"}: {error.message}',
                       marks.get(path, 0), path[1] if len(path) > 1 else None, 22)
-    return data['types'], marks
+    return data, marks
 
 
 def accepts(field, value):
     if 'enum' in field and value not in field['enum']:
         return False
-    return (('minimum' not in field or value >= field['minimum'])
-            and ('maximum' not in field or value <= field['maximum'])
-            and ('exclusive_minimum' not in field or value > field['exclusive_minimum'])
-            and ('exclusive_maximum' not in field or value < field['exclusive_maximum']))
+    limits = field.get('range', {})
+    return (('min' not in limits or value > limits['min']
+             or (value == limits['min'] and limits.get('min_inclusive', True)))
+            and ('max' not in limits or value < limits['max']
+                 or (value == limits['max'] and limits.get('max_inclusive', True))))
 
 
 def combine_values(fields):
@@ -98,11 +99,16 @@ def combine_values(fields):
             raise ValueError(f'{key} 不一致')
         if key in first:
             result[key] = first[key]
-    for key, select in [('minimum', max), ('exclusive_minimum', max),
-                        ('maximum', min), ('exclusive_maximum', min)]:
-        limits = [f[key] for f in fields if key in f]
-        if limits:
-            result[key] = select(limits)
+    ranges = [field['range'] for field in fields if 'range' in field]
+    if ranges:
+        limits = result['range'] = {}
+        for side, select in [('min', max), ('max', min)]:
+            endpoints = [r for r in ranges if side in r]
+            if endpoints:
+                bound = limits[side] = select(r[side] for r in endpoints)
+                inclusive = f'{side}_inclusive'
+                if any(not r.get(inclusive, True) for r in endpoints if r[side] == bound):
+                    limits[inclusive] = False
     if any(f.get('required') for f in fields):
         result['required'] = True
     enums = [f['enum'] for f in fields if 'enum' in f]
@@ -110,10 +116,10 @@ def combine_values(fields):
         result['enum'] = [v for v in enums[0] if all(accepts(f, v) for f in fields)]
         if not result['enum']:
             raise ValueError('枚举与值域交集为空')
-    if result['data_type'] == 'number' and not enums:
-        lower = result.get('minimum', -sys.float_info.max)
-        if 'exclusive_minimum' in result:
-            lower = max(lower, math.nextafter(result['exclusive_minimum'], math.inf))
+    if ranges and not enums:
+        lower = limits.get('min', -sys.float_info.max)
+        if not limits.get('min_inclusive', True):
+            lower = math.nextafter(lower, math.inf)
         if not math.isfinite(lower) or not accepts(result, lower):
             raise ValueError('数值区间交集为空')
     return result
@@ -135,7 +141,7 @@ def display_metadata(fields, owners, ancestry):
     return result
 
 
-def merge(types, lineage, ancestry):
+def merge(types, lineage, ancestry, binding_template):
     declarations = {}
     for owner in sorted(lineage):
         for group in GROUPS:
@@ -164,6 +170,15 @@ def merge(types, lineage, ancestry):
                             raise ValueError(f'{direction}.{key}: {exc}') from exc
             else:
                 merged = combine_values(fields)
+            if group == 'variables':
+                for key in ('role', 'binding_template'):
+                    declared = {f[key] for f in fields if key in f}
+                    if len(declared) > 1:
+                        raise ValueError(f'{key} 不一致')
+                    if declared:
+                        merged[key] = declared.pop()
+                if binding_template is not None:
+                    merged.setdefault('binding_template', binding_template)
             merged.update(display_metadata(fields, owners, ancestry))
             effective[group][name] = merged
         except ValueError as exc:
@@ -173,7 +188,9 @@ def merge(types, lineage, ancestry):
 
 class Model:
     def __init__(self, text, number, numeric):
-        self.types, marks = parse(text, number, numeric)
+        data, marks = parse(text, number, numeric)
+        self.types = data['types']
+        self.binding_template = data.get('binding_template')
         self.marks, self.lineage, self.effective = marks, {}, {}
         self.parents = {}
         for name, spec in self.types.items():
@@ -189,7 +206,7 @@ class Model:
                 lineage = {name}.union(*(self.lineage[p] for p in self.parents[name]))
                 self.lineage[name] = lineage
                 try:
-                    self.effective[name] = merge(self.types, lineage, self.lineage)
+                    self.effective[name] = merge(self.types, lineage, self.lineage, self.binding_template)
                 except ValueError as exc:
                     raise Invalid(str(exc), marks['types', name], name, 24) from exc
         except CycleError as exc:
@@ -199,7 +216,8 @@ class Model:
     def resolve(self, labels):
         if len(labels) == 1:
             return self.effective[labels[0]]
-        return merge(self.types, set().union(*(self.lineage[t] for t in labels)), self.lineage)
+        lineage = set().union(*(self.lineage[t] for t in labels))
+        return merge(self.types, lineage, self.lineage, self.binding_template)
 
     def check(self, rows, text, issue):
         for row in rows:
@@ -236,10 +254,19 @@ class Model:
             for key, values, pos in row['properties']:
                 seen.add(key)
                 if key.startswith('binding_'):
-                    if key[8:] not in effective['variables']:
+                    variable = key[8:]
+                    field = effective['variables'].get(variable)
+                    if field is None:
                         issue(26, key, pos, obj, 'UNKNOWN_VARIABLE')
                     elif len(values) != 1 or values[0][0] != 'string' or not values[0][1].strip():
                         issue(26, key, pos, obj, 'INVALID_BINDING')
+                    else:
+                        template = field.get('binding_template')
+                        if template is not None:
+                            expected = template.format(id=obj, variable=variable)
+                            if values[0][1] != expected:
+                                issue(26, f'{key}: expected {expected!r}', values[0][2],
+                                      obj, 'BINDING_TEMPLATE_MISMATCH')
                     continue
                 if key not in attrs:
                     reason = 'VARIABLE_VALUE' if key in effective['variables'] else 'UNDECLARED_ATTRIBUTE'

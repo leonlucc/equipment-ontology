@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from scripts import validate as v
 
-TBOX = '''version: "1.0"
+TBOX = '''version: "2.0"
 types:
   Equipment:
     name: 设备
@@ -243,7 +243,7 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.diagnostic(v.validate(self.root), 'EO-015')
         self.write(abox='M :Equipment\nR: M -> M :CONTAINS\n')
         self.diagnostic(v.validate(self.root), 'EO-016')
-        self.write(tbox='version: "1.0"\ntypes: {Motor: {name: 电动机}}\n')
+        self.write(tbox='version: "2.0"\ntypes: {Motor: {name: 电动机}}\n')
         self.diagnostic(v.validate(self.root), 'EO-022')
         self.write(abox='A :Equipment\nB :Equipment\nC :Equipment\n'
                          'R1: A -> C :CONTAINS\nR2: B -> C :CONTAINS\n')

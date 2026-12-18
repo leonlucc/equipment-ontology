@@ -1,11 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "设备本体 TBox 1.0",
+  "title": "设备本体 TBox 2.0",
   "type": "object",
   "required": ["version", "types"],
   "additionalProperties": false,
   "properties": {
-    "version": {"const": "1.0"},
+    "version": {"const": "2.0"},
+    "binding_template": {"$ref": "#/$defs/bindingTemplate"},
     "types": {
       "type": "object",
       "required": ["Equipment"],
@@ -37,6 +38,22 @@
   "$defs": {
     "typeId": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$", "not": {"const": "EquipmentType"}},
     "text": {"type": "string", "minLength": 1},
+    "bindingTemplate": {
+      "type": "string",
+      "pattern": "^(?=[\\s\\S]*\\S)(?:[^{}]|\\{(?:id|variable)\\})+(?![\\s\\S])"
+    },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "min_inclusive": {"type": "boolean"},
+        "max_inclusive": {"type": "boolean"}
+      },
+      "anyOf": [{"required": ["min"]}, {"required": ["max"]}],
+      "dependentRequired": {"min_inclusive": ["min"], "max_inclusive": ["max"]}
+    },
     "members": {
       "type": "object",
       "propertyNames": {"pattern": "^(?!binding_)[a-z][a-z0-9]*(_[a-z0-9]+)*$"}
@@ -54,7 +71,13 @@
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/typeId"}
         },
-        "attributes": {"$ref": "#/$defs/members", "additionalProperties": {"$ref": "#/$defs/value"}},
+        "attributes": {
+          "$ref": "#/$defs/members",
+          "additionalProperties": {
+            "$ref": "#/$defs/value",
+            "properties": {"role": false, "binding_template": false}
+          }
+        },
         "variables": {
           "$ref": "#/$defs/members",
           "additionalProperties": {
@@ -78,7 +101,10 @@
     "parameters": {
       "type": "object",
       "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"},
-      "additionalProperties": {"$ref": "#/$defs/value", "properties": {"multiple": false}}
+      "additionalProperties": {
+        "$ref": "#/$defs/value",
+        "properties": {"multiple": false, "role": false, "binding_template": false}
+      }
     },
     "value": {
       "type": "object",
@@ -91,19 +117,15 @@
         "required": {"type": "boolean"},
         "multiple": {"type": "boolean"},
         "unit": {"$ref": "#/$defs/text"},
-        "minimum": {"type": "number"},
-        "maximum": {"type": "number"},
-        "exclusive_minimum": {"type": "number"},
-        "exclusive_maximum": {"type": "number"},
+        "range": {"$ref": "#/$defs/range"},
+        "role": {"enum": ["setpoint", "actual", "calculated", "alarm"]},
+        "binding_template": {"$ref": "#/$defs/bindingTemplate"},
         "enum": {"type": "array", "minItems": 1, "uniqueItems": true}
       },
       "if": {"properties": {"data_type": {"const": "number"}}},
       "then": {"properties": {"enum": {"items": {"type": "number"}}}},
       "else": {
-        "properties": {
-          "unit": false, "minimum": false, "maximum": false,
-          "exclusive_minimum": false, "exclusive_maximum": false
-        },
+        "properties": {"unit": false, "range": false},
         "if": {"properties": {"data_type": {"const": "string"}}},
         "then": {"properties": {"enum": {"items": {"type": "string"}}}},
         "else": {"properties": {"enum": {"items": {"type": "boolean"}}}}

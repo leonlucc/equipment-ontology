@@ -1,12 +1,12 @@
 # 校验器与错误码
 
-## TBox 1.0 审查范围
+## TBox 2.0 审查范围
 
 模型目录包含 `tbox.yaml`、`abox.pg` 及可选的 `tbox.dl`。
 
 1. 检查 YAML 原文的重复键、标量、标签及别名，再按 [Schema](../assets/tbox.schema.json) 检查结构。
 2. 展开默认继承，检查父类型、环路、成员及约束冲突，再检查每台设备的多类型组合。
-3. 检查 PG 结构和关系，按有效定义验证静态值、必填项、多值、绑定前缀和目标变量。外部数据源的可用性与换算另行核查。
+3. 检查 PG 结构和关系，按有效定义验证静态值、必填项、多值、绑定前缀、目标变量和模板展开结果。外部数据源的可用性与换算另行核查。
 4. 按[映射约定](mapping.md)检查数值与基础事实，执行公共及项目规则。执行不完整应报告未完成。
 
 ### ABox 连通性
@@ -28,6 +28,7 @@ PG 结构有效后，校验器检查整张 ABox 的弱连通性，无需 Souffl�
 | 将 `full_step_angle` 删除、改为 `"1.8"` 或改为 `0` | 分别违反必填、类型或开区间下界要求 |
 | 增加 `shaft_speed_actual:30` | 禁止将变量值直接写入实例 |
 | 增加 `binding_rated_power:"p1"` | 额定功率是属性，不能绑定 |
+| 将 `binding_shaft_speed_actual` 改为 `"plc_02.motor_001.shaft_speed_actual"` | 与有效模板不符，报告 EO-026（`BINDING_TEMPLATE_MISMATCH`） |
 | 将 Motor 的父类型改为 StepperMotor | 继承成环 |
 
 ## 前置条件与安装
@@ -117,14 +118,14 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 | EO-018 | `ENGINE_UNAVAILABLE` | Required rule engine is unavailable. | 错误 | 引擎未找到或未通过 binary64 配置自检 | 定位可执行程序并运行浮点比较探针 |
 | EO-019 | `ENGINE_EXECUTION_FAILED` | Rule engine execution failed. | 错误 | 引擎异常退出或输出缺失、格式错误 | 检查退出状态和公共诊断输出；丢弃部分结果 |
 | EO-020 | `EVALUATION_TIMEOUT` | Rule evaluation exceeded the time limit. | 错误 | 引擎运行超时 | 子进程超时控制；POSIX 终止进程组，其他平台终止直接子进程 |
-| EO-021 | `INVALID_YAML` | Invalid YAML syntax or scalar. | 错误 | 标量、键或语法不合规 | TBox 1.0 校验 |
-| EO-022 | `INVALID_SCHEMA` | Invalid TBox structure. | 错误 | 类型声明不符合 Schema | TBox 1.0 校验 |
-| EO-023 | `UNKNOWN_PARENT` | Unknown parent type. | 错误 | 父类型不存在 | TBox 1.0 校验 |
-| EO-024 | `MEMBER_CONFLICT` | Incompatible member definitions. | 错误 | 成员、参数或值域冲突 | TBox 1.0 校验 |
-| EO-025 | `INVALID_ATTRIBUTE` | Invalid instance property or label. | 错误 | 实例属性或命名不合规 | TBox 1.0 校验 |
-| EO-026 | `INVALID_BINDING` | Invalid variable binding. | 错误 | 变量未声明或绑定无效 | TBox 1.0 校验 |
-| EO-027 | `DEPENDENCY_ERROR` | Install requirements.txt or restore schema. | 错误 | 缺少解析或校验依赖 | TBox 1.0 校验 |
-| EO-028 | `UNSUPPORTED_RULE` | Domain rules could not be verified. | 错误 | 规则不在可验证范围 | TBox 1.0 校验 |
+| EO-021 | `INVALID_YAML` | Invalid YAML syntax or scalar. | 错误 | 标量、键或语法不合规 | TBox 2.0 校验 |
+| EO-022 | `INVALID_SCHEMA` | Invalid TBox structure. | 错误 | 类型声明不符合 Schema | TBox 2.0 校验 |
+| EO-023 | `UNKNOWN_PARENT` | Unknown parent type. | 错误 | 父类型不存在 | TBox 2.0 校验 |
+| EO-024 | `MEMBER_CONFLICT` | Incompatible member definitions. | 错误 | 成员、参数或值域冲突 | TBox 2.0 校验 |
+| EO-025 | `INVALID_ATTRIBUTE` | Invalid instance property or label. | 错误 | 实例属性或命名不合规 | TBox 2.0 校验 |
+| EO-026 | `INVALID_BINDING` | Invalid variable binding. | 错误 | 变量未声明、绑定无效或标识与模板展开结果不符 | TBox 2.0 校验 |
+| EO-027 | `DEPENDENCY_ERROR` | Install requirements.txt or restore schema. | 错误 | 缺少解析或校验依赖 | TBox 2.0 校验 |
+| EO-028 | `UNSUPPORTED_RULE` | Domain rules could not be verified. | 错误 | 规则不在可验证范围 | TBox 2.0 校验 |
 | EO-029 | `DOMAIN_CONSTRAINT` | Domain constraint triggered. | 错误或警告 | 领域约束触发 | Soufflé |
 | EO-030 | `ISOLATED_EQUIPMENT` | Equipment has no relationship with another equipment node. | 警告 | 多设备 ABox 中，设备与其他节点无边 | 检查设备的不同节点邻居 |
 | EO-031 | `DISCONNECTED_COMPONENT` | Equipment component is disconnected from the rest of the ABox. | 警告 | 多个连通分量中含两台及以上设备的分量 | 遍历弱连通分量 |

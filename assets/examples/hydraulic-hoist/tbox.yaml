@@ -1,4 +1,4 @@
-version: "1.0"
+version: "2.0"
 
 types:
   Equipment:
@@ -20,7 +20,7 @@ types:
         name: 额定输出功率
         data_type: number
         unit: kW
-        exclusive_minimum: 0
+        range: {min: 0, min_inclusive: false}
 
   Pump:
     name: 泵
@@ -29,15 +29,17 @@ types:
         name: 额定压力
         data_type: number
         unit: MPa
-        exclusive_minimum: 0
+        range: {min: 0, min_inclusive: false}
       rated_flow:
         name: 额定流量
         data_type: number
         unit: L/min
-        exclusive_minimum: 0
+        range: {min: 0, min_inclusive: false}
     variables:
       outlet_pressure:
         name: 出口压力
+        role: actual
+        binding_template: "K01.{id}.pressure"
         data_type: number
         unit: MPa
 
@@ -55,6 +57,8 @@ types:
     variables:
       position_actual:
         name: 实测行程
+        role: actual
+        binding_template: "K01.{id}.stroke_pv"
         data_type: number
         unit: mm
   HydraulicTank:
@@ -66,28 +70,32 @@ types:
         name: 额定启门力
         data_type: number
         unit: kN
-        exclusive_minimum: 0
+        range: {min: 0, min_inclusive: false}
       lift_height:
         name: 启门高度
         data_type: number
         unit: m
-        exclusive_minimum: 0
+        range: {min: 0, min_inclusive: false}
     variables:
       opening_setpoint:
         name: 目标开度
+        role: setpoint
+        binding_template: "K01.{id}.open_sp"
         data_type: number
         unit: "%"
-        minimum: 0
-        maximum: 100
+        range: {min: 0, max: 100}
       opening_actual:
         name: 实际开度
+        role: calculated
+        binding_template: "K01.{id}.open_pv"
         description: 控制器根据液压缸实测行程和开度标定换算，闸门全关时为 0%，全开时为 100%
         data_type: number
         unit: "%"
-        minimum: 0
-        maximum: 100
+        range: {min: 0, max: 100}
       fault_alarm:
         name: 故障告警
+        role: alarm
+        binding_template: "K01.{id}.fault"
         description: 启闭机存在未解除的故障时为真
         data_type: boolean
     operations:
@@ -99,8 +107,7 @@ types:
             name: 目标开度
             data_type: number
             unit: "%"
-            minimum: 0
-            maximum: 100
+            range: {min: 0, max: 100}
             required: true
       stop:
         name: 停止启闭
@@ -114,4 +121,4 @@ types:
         name: 额定行程
         data_type: number
         unit: mm
-        exclusive_minimum: 0
+        range: {min: 0, min_inclusive: false}

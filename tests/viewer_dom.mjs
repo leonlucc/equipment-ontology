@@ -164,8 +164,9 @@ try {
   assert.ok(types.nodes().every(n=>n.height()===76&&decodeURIComponent(n.data('image')).includes('viewBox="0 0 230 76"')));
   assert.ok(types.edges().every(e=>e.style('curve-style')==='round-taxi'));
   all('[data-kind="type"]').find(b=>b.textContent.includes('HydraulicHoist')).click();
-  for(const label of ['目标开度','实际开度','故障告警','设定开度','停止启闭','≤ 100'])
-    assert.ok($('#object-properties').textContent.includes(label));
+  for(const label of ['目标开度','实际开度','故障告警','设定开度','停止启闭','≤ 100',
+    '变量用途','calculated','绑定模板','K01.{id}.open_pv'])
+    assert.ok($('#object-properties').textContent.includes(label),label);
   const cylinder=all('[data-kind="type"]').find(b=>b.textContent.includes('HydraulicCylinder'));cylinder.click();
   const values = $('#object-properties');
   assert.ok(values.textContent.includes('设备名称'));

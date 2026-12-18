@@ -15,7 +15,7 @@ class YamlTests(unittest.TestCase):
         self.pg = self.path / 'abox.pg'
         self.dl = self.path / 'tbox.dl'
         self.pg.write_text('x :Equipment :Child name:"X" speed:5 binding_actual:"plc1"\n')
-        self.base = '''version: "1.0"
+        self.base = '''version: "2.0"
 types:
   Equipment:
     name: 设备
@@ -24,14 +24,14 @@ types:
   Motor:
     name: 电机
     attributes:
-      speed: {data_type: number, unit: rpm, exclusive_minimum: 0}
+      speed: {data_type: number, unit: rpm, range: {min: 0, min_inclusive: false}}
     variables:
       actual: {data_type: number, unit: rpm}
   Child:
     name: 子类
     extends: [Motor]
     attributes:
-      speed: {data_type: number, unit: rpm, maximum: 10}
+      speed: {data_type: number, unit: rpm, range: {max: 10}}
 '''
         self.yaml.write_text(self.base)
 
@@ -57,17 +57,86 @@ types:
             ('[Motor]', '[Absent]', 'UNKNOWN_PARENT'),
             ('[Motor]', '[Child]', 'TYPE_CYCLE'),
             ('[Motor]', '[]', 'INVALID_SCHEMA'),
-            ('maximum: 10', 'maximum: 0', 'MEMBER_CONFLICT'),
-            ('maximum: 10', 'enum: [-1, 0]', 'MEMBER_CONFLICT'),
-            ('maximum: 10', 'enum: [false]', 'INVALID_SCHEMA'),
-            ('rpm, maximum', 'Hz, maximum', 'MEMBER_CONFLICT'),
+            ('range: {max: 10}', 'range: {max: 0}', 'MEMBER_CONFLICT'),
+            ('range: {max: 10}', 'enum: [-1, 0]', 'MEMBER_CONFLICT'),
+            ('range: {max: 10}', 'enum: [false]', 'INVALID_SCHEMA'),
+            ('rpm, range: {max: 10}', 'Hz, range: {max: 10}', 'MEMBER_CONFLICT'),
             ('actual:', 'speed:', 'MEMBER_CONFLICT'),
             ('actual:', 'binding_speed:', 'INVALID_SCHEMA'),
-            ('maximum:', 'maximun:', 'INVALID_SCHEMA'),
+            ('max: 10', 'maximun: 10', 'INVALID_SCHEMA'),
             ('name: 设备', 'extends: [Motor]\n    name: 设备', 'INVALID_SCHEMA')]:
             with self.subTest(new=new):
                 self.yaml.write_text(self.base.replace(old, new))
                 self.expect(code)
+
+    def test_range_boundaries_and_schema(self):
+        for bounds, code in [
+            ('{}', 'INVALID_SCHEMA'),
+            ('{max: 10, min_inclusive: false}', 'INVALID_SCHEMA'),
+            ('{min: 11, max: 10}', 'MEMBER_CONFLICT'),
+            ('{min: 1, max: 1.0000000000000002, min_inclusive: false, max_inclusive: false}',
+             'MEMBER_CONFLICT'),
+        ]:
+            with self.subTest(bounds=bounds):
+                self.yaml.write_text(self.base.replace('{max: 10}', bounds))
+                self.expect(code)
+        for old, new in [
+            ('range: {max: 10}', 'maximum: 10'),
+            ('data_type: string, required: true', 'data_type: string, range: {min: 0}'),
+            ('version: "2.0"', 'version: "1.0"'),
+        ]:
+            self.yaml.write_text(self.base.replace(old, new))
+            self.expect('INVALID_SCHEMA')
+        self.yaml.write_text(self.base.replace('{max: 10}', '{min: 0, max: 10}'))
+        self.pg.write_text('x :Equipment :Child name:"X" speed:0')
+        self.expect('INVALID_ATTRIBUTE')
+        self.pg.write_text('x :Equipment :Child name:"X" speed:10')
+        self.expect('ENGINE_UNAVAILABLE')
+        self.yaml.write_text(self.base.replace('{max: 10}', '{max: 10, max_inclusive: false}'))
+        self.expect('INVALID_ATTRIBUTE')
+
+    def test_role_and_template_inheritance(self):
+        source = self.base.replace('types:', 'binding_template: "plc.{id}.{variable}"\ntypes:', 1)
+        source = source.replace('actual: {data_type: number, unit: rpm}',
+                                'actual: {data_type: number, unit: rpm, role: actual}')
+        source += '''
+    variables:
+      actual: {data_type: number, unit: rpm}
+'''
+        for declaration, expected in [
+            ('', 'plc.x.actual'),
+            (', binding_template: "{id}.pv"', 'x.pv'),
+        ]:
+            variant = source.replace('actual: {data_type: number, unit: rpm}',
+                                     f'actual: {{data_type: number, unit: rpm{declaration}}}')
+            self.yaml.write_text(variant)
+            schema = v.types_model.Model(variant, v.number, v.NUM)
+            self.assertEqual(schema.effective['Child']['variables']['actual']['role'], 'actual')
+            self.pg.write_text(f'x :Equipment :Child name:"X" binding_actual:"{expected}"')
+            self.expect('ENGINE_UNAVAILABLE')
+            self.pg.write_text(f'x :Equipment :Child name:"X" binding_actual:"{expected.upper()}"')
+            diagnostic = self.report()['diagnostics'][0]
+            self.assertEqual(diagnostic['reason_code'], 'BINDING_TEMPLATE_MISMATCH')
+            self.assertIn(expected, diagnostic['reason'])
+            self.pg.write_text('x :Equipment :Child name:"X"')
+            self.expect('ENGINE_UNAVAILABLE')
+
+        for old, new, code in [
+            ('role: actual', 'role: measured', 'INVALID_SCHEMA'),
+            ('{id}.{variable}', '{type}', 'INVALID_SCHEMA'),
+            ('{id}.{variable}', '{id}{', 'INVALID_SCHEMA'),
+            ('data_type: string, required: true', 'data_type: string, role: actual', 'INVALID_SCHEMA'),
+            ('data_type: string, required: true', 'data_type: string, binding_template: "{id}"',
+             'INVALID_SCHEMA'),
+            ('actual: {data_type: number, unit: rpm}', 'actual: {data_type: number, unit: rpm, role: alarm}',
+             'MEMBER_CONFLICT'),
+        ]:
+            self.yaml.write_text(source.replace(old, new))
+            self.expect(code)
+        self.yaml.write_text(source.replace('role: actual', 'role: actual, binding_template: "{id}.pv"')
+                             .replace('actual: {data_type: number, unit: rpm}',
+                                      'actual: {data_type: number, unit: rpm, binding_template: "{id}.cv"}'))
+        self.expect('MEMBER_CONFLICT')
 
     def test_attributes_and_bindings(self):
         for prop, reason in [('speed:0', 'OUT_OF_RANGE'), ('speed:11', 'OUT_OF_RANGE'),
@@ -115,7 +184,7 @@ types:
       code: {data_type: string, enum: [BadCode]}
 """)
         self.expect('MEMBER_CONFLICT')
-        source = self.base.replace('maximum: 10', 'name: 甲, maximum: 10') + """
+        source = self.base.replace('range: {max: 10}', 'name: 甲, range: {max: 10}') + """
   Other:
     name: B
     attributes:
@@ -125,7 +194,7 @@ types:
             text = source + '  Both: {name: C, extends: [' + parents + ']}'
             schema = v.types_model.Model(text, v.number, v.NUM)
             speed = schema.effective['Both']['attributes']['speed']
-            self.assertEqual((speed['name'], speed['maximum']), ('甲 / 乙', 10))
+            self.assertEqual((speed['name'], speed['range']['max']), ('甲 / 乙', 10))
 
     def test_unsupported_type_reports_feature(self):
         self.dl.write_text('.type Pair = [a:symbol, b:symbol]\n.decl pair(p:Pair)')
@@ -160,18 +229,18 @@ types:
           angle: {data_type: number, unit: deg, required: true}
 '''
         model = self.base.replace('  Child:', operation + '  Child:')
-        self.yaml.write_text(model + operation.replace('required: true', 'minimum: 0'))
+        self.yaml.write_text(model + operation.replace('required: true', 'range: {min: 0}'))
         schema = v.types_model.Model(self.yaml.read_text(), v.number, v.NUM)
         angle = schema.effective['Child']['operations']['move']['inputs']['angle']
         self.assertTrue(angle['required'])
-        self.assertEqual(angle['minimum'], 0)
+        self.assertEqual(angle['range']['min'], 0)
         for old, new in [('angle:', 'length:'), ('deg', 'rad'), ('inputs:', 'outputs:')]:
             self.yaml.write_text(model + operation.replace(old, new))
             self.expect('MEMBER_CONFLICT')
 
     def test_member_labels_and_descriptions(self):
-        source = self.base.replace('unit: rpm, exclusive_minimum', 'name: 转速, unit: rpm, exclusive_minimum')
-        source = source.replace('maximum: 10', 'description: 主轴转速, maximum: 10')
+        source = self.base.replace('unit: rpm, range', 'name: 转速, unit: rpm, range')
+        source = source.replace('range: {max: 10}', 'description: 主轴转速, range: {max: 10}')
         source = source.replace('actual: {', 'actual: {name: 实测转速, ')
         self.yaml.write_text(source)
         _, data = visualize.generate(self.path, engine='__missing__')
