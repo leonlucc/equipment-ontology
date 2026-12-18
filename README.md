@@ -14,6 +14,10 @@ python3 scripts/visualize.py assets/examples/hydraulic-hoist --open
 
 页面默认生成在模型目录的 `visualization/topology.html`。参阅[建模规范](references/specification.md)、[技能入口](SKILL.md)和[页面使用说明](references/visualization.md)。
 
+## 参与开发
+
+从[开发路线图](ROADMAP.md)选任务，按[协作规约](CONTRIBUTING.md)认领、开发和提交 PR。
+
 ## 许可证
 
 本项目原创内容采用 [GPL-3.0-only](LICENSE)。第三方组件 Cytoscape.js 适用其[原许可证](assets/topology/vendor/LICENSE.cytoscape)。
