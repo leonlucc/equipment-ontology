@@ -6,7 +6,7 @@
 
 从[路线图](ROADMAP.md)选一项依赖已完成的任务，点击编号查找相关 Issue（含已关闭的记录）。
 
-- 没有记录就[新建 Issue](https://github.com/leonlucc/equipment-ontology/issues/new)，标题使用 `[EO-T01] 关系诊断定位` 这样的格式，正文复制验收条件。
+- 没有记录就[新建 Issue](https://github.com/leonlucc/equipment-ontology/issues/new)，标题使用 `[EO-T01] 关系诊断定位` 这样的格式，正文复制路线图中对应的任务说明，保留依赖和验收方法。
 - 在开放的 Issue 评论「认领」。最早认领且未退出的人负责，有权限就把自己设为 Assignee。重复建单时保留编号最小的 Issue。已合并的任务无需重复认领。
 - 暂停开发时在原 Issue 评论「释放」，附上已有分支或 PR，并取消指派。进度只记在 Issue 和 PR，避免多人同时改路线图。
 
