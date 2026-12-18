@@ -1,23 +1,14 @@
 #!/usr/bin/env python3
-"""Repository workflow for contributors and agents. Run ./eo --help."""
+"""Repository workflow for contributors and agents. Run ./taskflow --help."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parent
-ENV = ROOT / '.venv'
-PYTHON = ENV / 'bin/python'
-DOM = ENV / 'frontend/node_modules/happy-dom/lib/index.js'
-DEB = 'https://github.com/souffle-lang/souffle/releases/download/2.5/x86_64-ubuntu-2404-souffle-2.5-Linux.deb'
-DIGEST = 'c7e9dd1349506bbb23c4dcf89e87396198006235f79b1cc516c0a2b67ac067bc'
 
 
 def require(ok, message):
@@ -34,55 +25,39 @@ def git(*args):
     return run('git', *args, capture=True)
 
 
+def project(command):
+    hook = ROOT / '.taskflow/project.py'
+    require(hook.is_file(), '缺少项目适配脚本 .taskflow/project.py')
+    run(sys.executable, hook, command)
+
+
 def setup():
-    require(sys.version_info >= (3, 9), '需要 Python 3.9+')
-    if not PYTHON.exists():
-        run(sys.executable, '-m', 'venv', ENV)
-    run(PYTHON, '-m', 'pip', 'install', '--disable-pip-version-check', '-r', 'requirements.txt')
-    if not shutil.which('souffle'):
-        require(platform.machine() == 'x86_64' and shutil.which('dpkg-deb'),
-                '请按 references/validation.md 安装 64 位 Soufflé 2.5 后重试')
-        with tempfile.TemporaryDirectory() as tmp:
-            package = Path(tmp) / 'souffle.deb'
-            run('curl', '-fsSL', DEB, '-o', package)
-            require(hashlib.sha256(package.read_bytes()).hexdigest() == DIGEST, 'Soufflé 安装包校验失败')
-            run('dpkg-deb', '-x', package, ENV / 'souffle')
-            (ENV / 'bin/souffle').symlink_to('../souffle/usr/bin/souffle')
-    node = run('node', '-p', 'process.versions.node', capture=True)
-    require(tuple(map(int, node.split('.')[:2])) >= (20, 19), '请安装 Node.js 20.19+，推荐 22 或 24')
-    if not DOM.exists():
-        run('npm', 'install', '--prefix', ENV / 'frontend', '--ignore-scripts',
-            '--no-audit', '--no-fund', 'happy-dom@21.0.4')
+    project('setup')
     check()
 
 
 def check():
-    require(PYTHON.exists() and DOM.exists(), '先运行 ./eo setup')
-    version = run('souffle', '--version', capture=True)
-    require('Version: 2.5 ' in version and 'Word size: 64 bits' in version,
-            '需要 64 位 Soufflé 2.5，见 references/validation.md')
-    run(PYTHON, '-m', 'unittest', 'discover', '-s', 'tests')
-    for name in ('stepper-motor', 'hydraulic-hoist'):
-        model = ROOT / 'assets/examples' / name
-        run(PYTHON, 'scripts/validate.py', model, '--format', 'text')
-        run(PYTHON, 'scripts/visualize.py', model)
-    for name in ('routing', 'aggregate'):
-        run('node', 'tests/' + name + '.cjs')
-    run('node', 'tests/viewer_dom.mjs', DOM)
-    print('基础检查通过。请另行完成任务专项验收。')
+    project('check')
 
 
 def tasks(text):
     rows = {}
+    has_dependencies = False
     for line in text.splitlines():
-        if not line.startswith('| `'):
+        if not line.strip():
+            has_dependencies = False
+        if re.match(r'^\|[^|]+\|\s*(依赖|dependencies)\s*\|', line, re.I):
+            has_dependencies = True
+        if not line.startswith(('| `feat/', '| `bug/')):
             continue
         cells = line.split('|')
-        match = re.fullmatch(r'`((?:feat|bug)/(EO-T\d+))` \[([^]]+)\]\(#t\d+\)', cells[1].strip())
+        match = re.fullmatch(r'`((?:feat|bug)/([A-Za-z0-9][A-Za-z0-9_-]*))` \[([^]]+)\]\(#[^)]+\)', cells[1].strip())
         require(match and len(cells) == 5, '无法解析路线图表格行 ' + line)
         branch, key, title = match.groups()
         require(key not in rows, '重复任务 ' + key)
-        rows[key] = branch, title, re.findall(r'EO-T\d+', cells[2])
+        deps = cells[2].strip()
+        rows[key] = branch, title, (re.split(r'[,，、\s]+', deps)
+                                    if has_dependencies and deps not in ('', '-', '无') else [])
     require(rows and all(d in rows for _, _, deps in rows.values() for d in deps),
             '路线图为空或包含未知依赖')
     return rows
@@ -100,7 +75,7 @@ def snapshot(repo):
     git('fetch', 'origin', 'refs/heads/main:refs/remotes/origin/main')
     main = git('rev-parse', 'origin/main')
     require(git('ls-tree', '--name-only', main, 'ROADMAP.md'),
-            'origin/main 尚无路线图。先用 ./eo list --local 预览，合入协作工具后再认领。')
+            'origin/main 尚无路线图。先用 ./taskflow list --local 预览，合入协作工具后再认领。')
     rows = tasks(git('show', main + ':ROADMAP.md'))
     refs = git('ls-remote', '--heads', 'origin', 'feat/*', 'bug/*')
     branches = {line.split('\trefs/heads/')[1] for line in refs.splitlines()}
@@ -171,7 +146,7 @@ def submit(repo, main, key, row, branches, merged, opened, summary):
     require(not git('status', '--porcelain') and tree == git('rev-parse', 'HEAD^{tree}'),
             '提交后内容发生变化，请重新验收')
     run('git', 'push', '-u', 'origin', 'HEAD:refs/heads/' + branch)
-    body = summary + '\n\n基础检查通过（./eo check）\n验证提交 ' + git('rev-parse', 'HEAD')
+    body = summary + '\n\n基础检查通过（./taskflow check）\n验证提交 ' + git('rev-parse', 'HEAD')
     if branch in opened:
         url = opened[branch]
         run('gh', 'api', '--silent', '--method', 'PATCH',
@@ -193,7 +168,6 @@ def main():
     subs.add_parser('submit', help='验收、提交暂存内容、推送并创建或更新 PR').add_argument('summary')
     args = parser.parse_args()
     os.chdir(ROOT)
-    os.environ['PATH'] = str(ENV / 'bin') + os.pathsep + os.environ['PATH']
     if args.command == 'setup':
         return setup()
     if args.command == 'check':

@@ -18,7 +18,7 @@ python3 scripts/visualize.py assets/examples/hydraulic-hoist --open
 
 从[开发路线图](ROADMAP.md)选任务，按[协作规约](CONTRIBUTING.md)认领、开发和提交 PR。
 
-首次运行 `./eo setup`，用 `./eo list` 查看可领任务。命令一览见 `./eo --help`。
+首次运行 `./taskflow setup`，用 `./taskflow list` 查看可领任务。命令一览见 `./taskflow --help`。
 
 ## 许可证
 

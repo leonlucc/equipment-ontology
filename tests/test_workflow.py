@@ -32,12 +32,13 @@ class WorkflowTest(unittest.TestCase):
         os.chdir(self.a)
         (self.a / 'ROADMAP.md').write_text(
             '| `bug/EO-T01` [Fix](#t01) | files | tests |\n'
+            '| 分支与任务 | 依赖 | 验收 |\n'
             '| `feat/EO-T02` [Next](#t02) | EO-T01 | tests |\n', encoding='utf-8')
         self.git('add', 'ROADMAP.md')
         self.git('commit', '-m', 'base')
         self.git('push', 'origin', 'main')
         self.git('clone', self.origin, self.b)
-        self.entry = runpy.run_path(str(ROOT / 'eo'))['main']
+        self.entry = runpy.run_path(str(ROOT / 'taskflow'))['main']
         self.ctx = self.entry.__globals__
         self.original = self.ctx['run']
         self.ctx.update(repository=lambda: REPO, run=self.fake_run, check=lambda: None)
@@ -65,8 +66,16 @@ class WorkflowTest(unittest.TestCase):
 
     def invoke(self, *args):
         self.ctx['ROOT'] = Path.cwd()
-        with patch.object(sys, 'argv', ['eo', *args]):
+        with patch.object(sys, 'argv', ['taskflow', *args]):
             self.entry()
+
+    def test_other_project(self):
+        rows = self.ctx['tasks'](
+            '| Task | Dependencies | Done |\n'
+            '|---|---|---|\n'
+            '| `feat/API-42` [API](#api) | - | test |\n'
+            '| `bug/FIX7` [Fix](#fix) | API-42 | test |')
+        self.assertEqual(rows['FIX7'], ('bug/FIX7', 'Fix', ['API-42']))
 
     def test_competing_claims(self):
         base = self.git('rev-parse', 'HEAD')

@@ -1,6 +1,6 @@
 # 开发路线图
 
-点任务名查看开发说明。按[协作规约](CONTRIBUTING.md)运行 `./eo list` 查看状态，再用 `./eo claim EO-T01` 认领（替换为实际编号）。分支和 PR 记录进度，无需修改此表。任务编号 EO-Txx 与校验错误码 EO-xxx 分开使用。
+点任务名查看开发说明。按[协作规约](CONTRIBUTING.md)运行 `./taskflow list` 查看状态，再用 `./taskflow claim EO-T01` 认领（替换为实际编号）。分支和 PR 记录进度，无需修改此表。任务编号 EO-Txx 与校验错误码 EO-xxx 分开使用。
 
 ## 第一批 · 可同时开工，合并顺序不限
 
