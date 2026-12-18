@@ -18,6 +18,8 @@ python3 scripts/visualize.py assets/examples/hydraulic-hoist --open
 
 从[开发路线图](ROADMAP.md)选任务，按[协作规约](CONTRIBUTING.md)认领、开发和提交 PR。
 
+首次运行 `./eo setup`，用 `./eo list` 查看可领任务。命令一览见 `./eo --help`。
+
 ## 许可证
 
 本项目原创内容采用 [GPL-3.0-only](LICENSE)。第三方组件 Cytoscape.js 适用其[原许可证](assets/topology/vendor/LICENSE.cytoscape)。

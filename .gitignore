@@ -5,3 +5,6 @@ __pycache__/
 # Local design previews and generated model viewers
 /designs/
 **/visualization/
+
+# Local development environment
+/.venv/

@@ -1,42 +1,38 @@
 # 协作规约
 
-**一个任务、一个分支、一个 PR。** 人和 Agent 共用这套流程，无需 Issue 或手动登记进度。
+一个任务、一个远程分支、一个 PR。人和 Agent 共用根目录的 `./eo`，无需 Issue。每个 Agent 使用独立、干净的克隆，`origin` 指向同一个 GitHub 仓库。
 
-## 1. 选任务并认领
+## 首次准备
 
-从[路线图](ROADMAP.md)选依赖已合入 `main` 的任务。修复用 `bug/<任务ID>`，功能、文档、测试和工程任务用 `feat/<任务ID>`。按表中指定的分支名原样使用，不加用户名或描述。
-
-先查该任务的 PR。已合并表示完成，开放的 PR 或已有远程分支表示有人在做。以下示例用已登录的 GitHub CLI 在仓库根目录认领 EO-T01。每个 Agent 使用独立且干净的工作区。
+使用 Linux、WSL 或 macOS，准备 Git、Python 3.9+（含 venv）、Node.js 20.19+、npm 和 GitHub CLI。先用 `gh auth status` 确认账号。若没有登录，执行 `gh auth login`，HTTPS 推送可用 `gh auth setup-git` 配置。确认 Git 已配置提交姓名和邮箱。
 
 ```sh
-branch=bug/EO-T01
-gh pr list --base main --head "$branch" --state all --json number,state,title
+./eo setup
+./eo list
 ```
 
-确认可领后运行以下命令。GitHub 只允许创建一次同名分支，**创建成功才算认领**。若已存在，停止并换任务，不覆盖或改前缀。其他错误先查明原因。
+`setup` 创建或复用 `.venv`，安装 Python 依赖和 happy-dom，并执行 `check`。在有 curl 和 dpkg-deb 的 x86_64 Linux 上，缺少 Soufflé 时自动下载官方 Ubuntu 24.04 包，核对 SHA-256 后解压到虚拟环境。其他系统或缺少动态库时按[安装说明](references/validation.md)准备 64 位 Soufflé 2.5。无需 sudo 或手动激活环境。直接运行 Python 脚本时先执行 `. .venv/bin/activate`。
 
-```sh
-git fetch origin main &&
-gh api --silent --method POST 'repos/{owner}/{repo}/git/refs' \
-  -f ref="refs/heads/$branch" -f sha="$(git rev-parse origin/main)" &&
-git switch --no-track -c "$branch" origin/main
-```
+## 每个任务
 
-若远程创建成功但本地切换失败，由认领人恢复本地分支。暂停时可用草稿 PR 交接。放弃且无待保留改动时，认领人关闭未合并 PR 并删除自己的任务分支。
-
-## 2. 开发并提交 PR
-
-只改任务相关文件，按路线图逐项验收。缺陷修复补回归测试。Python 或模型变更运行 `python3 -m unittest discover -s tests` 并校验受影响示例，前端按[测试说明](tests/README.md)检查，文档检查链接和命令。
+1. **领取**　从 `./eo list` 选“可认领”项，阅读[任务说明](ROADMAP.md)。执行 `./eo claim EO-T01`。成功后自动切换分支并显示任务说明，失败时先核实原因。
+2. **开发**　只改任务相关文件，修复缺陷补回归测试。按路线图完成专项验收。随时可运行 `./eo check`。
+3. **提交**　检查差异，按文件暂存，再提交。以下以 EO-T01 为例，将说明替换为真实结果。
 
 ```sh
 git add scripts/validate.py tests/test_edge_location.py
-git commit -m "fix: [EO-T01] 定位关系约束所在行"
-git push -u origin HEAD
-gh pr create --base main --title "[EO-T01] 定位关系约束所在行" --body "${summary:?请先填写改动及验收结果}"
+git diff --cached
+./eo submit '关系诊断定位。专项验收结果和未验证项请在此填写'
 ```
 
-提交前按 [PR 模板](.github/pull_request_template.md)将实际改动和验收结果写入变量 `summary`。Agent 返回 PR 链接、测试结果和未验证项。
+`submit` 拒绝未暂存和未跟踪的改动，检查相对主分支的差异，执行基础检查，通过后提交、推送并向 main 发起 PR。已提交的本分支改动也会推送。重跑时复用开放 PR，并用本次说明和验证提交号更新正文，请保留仍有效的说明。
 
-## 3. 审核合并
+基础检查覆盖 Python 单测、两套示例校验和页面生成、Node 路由与聚合、DOM 回归。真实浏览器、性能及任务特有验收另按[测试说明](tests/README.md)和路线图执行。
 
-冲突由作者合入最新 `origin/main` 后解决并复测。另一人审核通过且已有自动检查通过后，维护者使用 **Squash and merge** 合入并删除任务分支。禁止直接推送 `main`。版本号、发布记录和标签由发布人按[版本约定](CHANGELOG.md)统一处理。
+## 状态与恢复
+
+- `./eo list` 从最新 `origin/main` 的路线图读取分支和依赖。修复用 `bug/<任务ID>`，其他用 `feat/<任务ID>`。新增任务沿用现有表格格式，依赖写在第二列。离线用 `./eo list --local` 预览，不据此认领。
+- 同仓库任务分支的 PR 合入 main 才算完成，依赖全部完成才能领取。开放 PR 表示审核中，仅有远程分支表示已认领。GitHub 创建同名分支只有一次能成功，遇到冲突不要强推或换前缀。
+- 认领时若创建成功但切换失败，确认是自己的分支后执行 `git fetch origin` 和 `git switch --track origin/bug/EO-T01`（替换为实际分支）。授权或网络异常时先查 `./eo list` 与 `git status`，提交中断后可原分支重跑 `submit`。
+- 暂停用草稿 PR 交接。放弃时由认领人确认无待保留改动，关闭未合并 PR 并删除自己的任务分支。冲突由作者合入最新 `origin/main` 后复测。
+- 另一人审核通过且已有自动检查通过后，维护者使用 **Squash and merge** 并删除任务分支。禁止直接推送 main。版本、发布记录和标签按[版本约定](CHANGELOG.md)统一处理。
