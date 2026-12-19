@@ -11,6 +11,7 @@ else:
 def prepare(source, core, reserved):
     public = set(re.findall(r'^\.decl\s+(\w+)', core, re.M))
     declared, outputs, constraints, lines = set(), set(), {}, []
+    heads, predicates, rules = [], [], []
     tokens = iter(lex(source))
     token = next(tokens, None)
 
@@ -56,8 +57,7 @@ def prepare(source, core, reserved):
         neg = take('!') if peek() == '!' else ''
         left = term()
         if peek() == '(':
-            if left not in (public | declared) - {'violation', 'warning'}:
-                raise ValueError(f'Invalid body predicate {left}')
+            predicates.append(left)
             return neg + left + '(' + ','.join(args()) + ')'
         if neg or peek() not in ('=', '!=', '<', '<=', '>', '>='):
             raise ValueError('Expected a predicate or simple comparison')
@@ -70,8 +70,7 @@ def prepare(source, core, reserved):
             if directive == 'decl' and name not in public | declared:
                 declared.add(name)
                 lines.append(f'.decl {name}(' + ','.join(args(True)) + ')')
-            elif directive == 'output' and name in declared | {'instance_of', 'subtype', 'part_of',
-                                                                  'connection', 'direct_contains'}:
+            elif directive == 'output':
                 outputs.add(name)
             else:
                 raise ValueError(f'Unsupported or reserved directive .{directive} {name}')
@@ -84,14 +83,27 @@ def prepare(source, core, reserved):
             cid = json.loads(fields[0])
             if not cid.strip() or cid in reserved or constraints.setdefault(cid, name) != name:
                 raise ValueError(f'Invalid or conflicting constraint ID {cid}')
-        elif name not in declared:
-            raise ValueError(f'Cannot define {name}')
+        else:
+            heads.append(name)
         take(':-')
         body = [condition()]
         while peek() == ',':
             take(',')
             body.append(condition())
         take('.')
-        lines.append(name + '(' + ','.join(fields) + ') :- ' + ', '.join(body) + '.')
-    lines.extend('.output ' + name for name in sorted(outputs))
+        rules.append(name + '(' + ','.join(fields) + ') :- ' + ', '.join(body) + '.')
+    # Resolve references only after parsing all declarations, then emit them first.
+    for name in heads:
+        if name not in declared:
+            raise ValueError(f'Cannot define {name}')
+    allowed_body = (public | declared) - {'violation', 'warning'}
+    for name in predicates:
+        if name not in allowed_body:
+            raise ValueError(f'Invalid body predicate {name}')
+    public_outputs = {'instance_of', 'subtype', 'part_of', 'connection', 'direct_contains'}
+    lines.extend(rules)
+    for name in sorted(outputs):
+        if name not in declared and name not in public_outputs:
+            raise ValueError(f'Unsupported or reserved directive .output {name}')
+        lines.append('.output ' + name)
     return '\n'.join(lines), constraints, sorted(outputs)
