@@ -315,7 +315,7 @@ def load(path, diags):
 
 
 def inspect_abox(rows, text, path, diags):
-    nodes, edges = {}, set()
+    nodes, edges = {}, {}
     for row in rows:
         obj, pos = row['id'], row['pos']
         def issue(n, reason, sub=None, at=pos):
@@ -327,7 +327,7 @@ def inspect_abox(rows, text, path, diags):
             if obj is not None:
                 if obj in edges:
                     issue(5, f'Edge ID {obj!r} is declared more than once.')
-                edges.add(obj)
+                edges[obj] = row
         else:
             if obj in nodes:
                 issue(4, f'Node ID {obj!r} is declared more than once.')
@@ -363,7 +363,7 @@ def inspect_abox(rows, text, path, diags):
                 if endpoint not in nodes:
                     emit(diags, 6, f'Endpoint {endpoint!r} is not explicitly declared.', path,
                          text, row['pos'], row['id'])
-    return nodes
+    return nodes, edges
 
 
 def inspect_topology(rows, nodes, text, path, diags):
@@ -564,7 +564,7 @@ def validate(model, engine='souffle', timeout=30):
     abox, at = load(abox_path, diags)
     if abox is not None:
         first_abox_issue = len(diags)
-        nodes = inspect_abox(abox, at, abox_path, diags)
+        nodes, edges = inspect_abox(abox, at, abox_path, diags)
         if all(d['id'] == 'EO-011' for d in diags[first_abox_issue:]):
             inspect_topology(abox, nodes, at, abox_path, diags)
             checks['topology'] = 'completed'
@@ -591,12 +591,20 @@ def validate(model, engine='souffle', timeout=30):
         if program:
             checks['domain_rules'] = checks['public_rules']
         for n, obj, constraint, kind in results:
+            object_kind = None
             if n in (12, 13, 14):
                 path, text, pos = yaml_path, tt, tbox.marks.get(('types', obj))
             else:
-                path, text, pos = abox_path, at, nodes.get(obj, {}).get('pos')
+                path, text, pos = abox_path, at, None
+                # Public ABox rules target nodes. Domain rules only supply an ID.
+                if obj in nodes and (n != 29 or obj not in edges):
+                    object_kind, pos = 'node', nodes[obj]['pos']
+                elif n == 29 and obj in edges and obj not in nodes:
+                    object_kind, pos = 'edge', edges[obj]['pos']
             emit(diags, n, f'Constraint {constraint} applies to object {obj!r}.',
                  path, text, pos, obj)
+            if object_kind:
+                diags[-1]['object_kind'] = object_kind
             if n == 29:
                 diags[-1].update(constraint_id=constraint, severity='warning' if kind == 'warning' else 'error')
     incomplete = bool(limitations) or any(d['id'] in ('EO-001', 'EO-002', 'EO-018', 'EO-019', 'EO-020', 'EO-027') for d in diags)
