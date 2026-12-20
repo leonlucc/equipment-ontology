@@ -46,7 +46,42 @@
   };
   const typeColors = {Equipment:'#7b8c9f',Motor:'#8293a3',Pump:'#188b7c',Valve:'#4298c7',Actuator:'#529ea2',HydraulicCylinder:'#4298c7',Controller:'#9b78c2',Sensor:'#9b78c2',HydraulicHoist:'#688a90'};
   const xml = value => String(value).replace(/[<>&"']/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));
-  const nodeHeight=76;
+  const fontFamily='-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif';
+  const titleSize=15, lineHeight=19;
+  const context=document.createElement('canvas').getContext('2d');
+  const layouts=new WeakMap();
+  function textWidth(value,size){
+    if(context){
+      context.font=size+'px '+fontFamily;
+      return context.measureText(value).width;
+    }
+    return Array.from(value).reduce((w,c)=>w+size*(c.charCodeAt(0)>255?1:.58),0);
+  }
+  function nodeLayout(item,scope){
+    if(layouts.has(item))return layouts.get(item);
+    const device=scope==='abox', width=device?190:230, textX=device?52:62;
+    const available=width-textX-12, lines=[];
+    for(const paragraph of nodeTitle(item).split(/\r?\n/)){
+      let line='';
+      for(const char of paragraph){
+        if(line && textWidth(line+char,titleSize)>available){
+          lines.push(line);
+          line='';
+        }
+        line+=char;
+      }
+      lines.push(line);
+    }
+    const identifier=item.members?item.kind+'分组':String(item.id);
+    const idSize=10.5*Math.min(1,available/Math.max(1,textWidth(identifier,10.5)));
+    const height=76+Math.max(0,lines.length-2)*lineHeight;
+    const layout={width,textX,lines,identifier,idSize,height};
+    layouts.set(item,layout);
+    return layout;
+  }
+  function maxHeight(g,scope){
+    return g.nodes.reduce((h,n)=>Math.max(h,nodeLayout(n,scope).height),76);
+  }
   const badgeColors={
     assembly:['#ffffff','#08776a'],
     open:['#07695e','#e1f5ef','#54a798'],
@@ -70,13 +105,12 @@
       Object.keys(glyphs).find(k=>k!=='Equipment'&&typeFamily(k).has(type))||'Equipment';
     const color = typeColors[known];
     const path = glyphs[known];
-    const title = xml(nodeTitle(item)), identifier = xml(item.members?item.kind+'分组':item.id),width=scope==='abox'?190:230,iconX=scope==='abox'?10:14,iconSize=scope==='abox'?30:34,textX=scope==='abox'?52:62,textWidth=width-textX-12;
-    const text = (x,y,value,size,color) => {
-      const units=Array.from(value.replace(/&[^;]+;/g,'x')).reduce((sum,c)=>sum+(c.charCodeAt(0)>255?1:.58),0);
-      const fontSize=Math.min(size,textWidth/Math.max(1,units));
-      return `<text x="${x}" y="${y}" font-size="${fontSize}" fill="${color}">${value}</text>`;
-    };
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${nodeHeight}" viewBox="0 0 ${width} ${nodeHeight}"><g font-family="-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif"><rect x="${iconX}" y="${(nodeHeight-iconSize)/2}" width="${iconSize}" height="${iconSize}" rx="8" fill="${color}"/><g transform="translate(${iconX+(iconSize-24)/2} ${(nodeHeight-24)/2})" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></g>${text(textX,29,identifier,10.5,'#8295a3')}${text(textX,52,title,scope==='abox'?15:16,'#2b4658')}${badgeImage(width,badge,kind)}</g></svg>`;
+    const {width,textX,lines,identifier,idSize,height:nodeHeight}=nodeLayout(item,scope);
+    const iconX=scope==='abox'?10:14,iconSize=scope==='abox'?30:34;
+    const text=(y,value,size,ink)=>`<text x="${textX}" y="${y}" font-size="${size}" fill="${ink}">${xml(value)}</text>`;
+    const firstY=lines.length===1?52:48;
+    const title=lines.map((line,i)=>text(firstY+i*lineHeight,line,titleSize,'#2b4658')).join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${nodeHeight}" viewBox="0 0 ${width} ${nodeHeight}"><g font-family="${fontFamily}"><rect x="${iconX}" y="${(nodeHeight-iconSize)/2}" width="${iconSize}" height="${iconSize}" rx="8" fill="${color}"/><g transform="translate(${iconX+(iconSize-24)/2} ${(nodeHeight-24)/2})" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></g>${text(29,identifier,idSize,'#8295a3')}${title}${badgeImage(width,badge,kind)}</g></svg>`;
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
   const relationCounts = new Map();
@@ -157,6 +191,35 @@
     }
   }
 
+  // Only explicit device labels count, without inherited types.
+  const devicesByType = new Map();
+  for (const device of model.abox.nodes) {
+    for (const label of new Set(device.labels)) {
+      if (!devicesByType.has(label)) devicesByType.set(label, []);
+      devicesByType.get(label).push(device);
+    }
+  }
+  function nodeBadge(target, kind, label) {
+    const badge = make('button','badge',label);
+    badge.type = 'button';
+    badge.title = (kind === 'type' ? '查看类型详情 · ' : '查看设备详情 · ') + name(target) + ' (' + target.id + ')';
+    badge.onclick = () => {
+      $('#search').value = '';
+      switchTab(kind);
+      locateNode(target,kind);
+    };
+    return badge;
+  }
+  function showRelatedDevices(properties, typeId) {
+    const devices = devicesByType.get(typeId) || [];
+    const list = make('div','badges related-devices');
+    for (const device of devices) {
+      list.append(nodeBadge(device,'equipment',name(device)));
+    }
+    if (!devices.length) list.append(make('span','empty-list','暂无直接关联的设备'));
+    properties.append(make('h4','','关联设备'),list);
+  }
+
   function resetDetails(title, caption, id, icon) {
     $('#detail-title').textContent = title; $('#object-name').textContent = caption;
     $('#object-id').textContent = id || ''; $('#object-icon').textContent = icon;
@@ -169,7 +232,10 @@
     resetDetails(isEdge ? '关系详情' : scope === 'tbox' ? '类型详情' : '设备详情', name(item), item.id, isEdge ? '↔' : '◇');
     const device = scope === 'abox' && !isEdge;
     $('#properties-title').textContent = device ? '静态属性' : item.effective ? '类型定义' : '属性';
-    for (const label of item.labels) $('#object-badges').append(make('span','badge',label));
+    for (const label of item.labels) {
+      const target = device && nodeMaps.tbox.get(label);
+      $('#object-badges').append(target ? nodeBadge(target,'type',label) : make('span','badge',label));
+    }
     const properties = $('#object-properties');
     if (item.model_link) {
       const {path, href, available} = item.model_link;
@@ -218,6 +284,7 @@
     if (item.effective) {
       $('#properties-title').hidden = !properties.childElementCount;
       showDefinitions(properties,item);
+      showRelatedDevices(properties,item.id);
     }
     if (!properties.childElementCount) properties.append(make('p','empty-list','无记录属性'));
     selected[tab] = item.key;renderObjectTools(item);renderFocusMenu(item);
@@ -266,7 +333,6 @@
   function renderLists() {
     for (const kind of ['equipment','type']) {
       const container = $('#' + kind + '-list'); container.replaceChildren();
-      const scope = kind === 'type' ? 'tbox' : 'abox';
       for (const row of treeRows(kind)) {
         const node = row.node, b = make('button','list-row'); b.type = 'button';
         b.style.setProperty('--depth',Math.min(row.depth,12)); b.dataset.kind = kind; b.dataset.key = node.key;
@@ -283,20 +349,25 @@
           b.addEventListener('keydown', e => {if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {e.preventDefault();const close=e.key==='ArrowLeft';if(close)collapsed[kind].add(node.id);else collapsed[kind].delete(node.id);renderLists();}});
         }
         b.append(make('span','row-name',nodeTitle(node)),make('span','identifier',node.id));
-        b.onclick = () => {if(cy?.getElementById(node.key).hasClass('filtered')){
-          folded[kind].clear();
-          if(kind==='equipment'){
-            const changedScope = !allRelations() || focusId !== null || grouping.size;
-            resetGroups();assemblyBaseline=null;activeRelations=new Set(relationTypes);focusId=null;previousFolds=null;
-            if(changedScope)toast('已显示全部关系并退出局部查看，以定位所选设备');
-          }
-          filterGraph();search();
-        }
-        showObject(node,scope); if(cy){cy.animate({center:{eles:cy.getElementById(node.key)},duration:180});}closeDrawers();};
+        b.onclick = () => locateNode(node,kind);
         container.append(b);
       }
       if (!container.children.length) container.append(make('p','empty-list',model.graph_available ? '无记录' : '模型结构不可用'));
     }
+  }
+  function locateNode(node,kind) {
+    if(cy?.getElementById(node.key).hasClass('filtered')){
+      folded[kind].clear();
+      if(kind==='equipment'){
+        const changedScope = !allRelations() || focusId !== null || grouping.size;
+        resetGroups();assemblyBaseline=null;activeRelations=new Set(relationTypes);focusId=null;previousFolds=null;
+        if(changedScope)toast('已显示全部关系并退出局部查看，以定位所选设备');
+      }
+      filterGraph();search();
+    }
+    showObject(node,kind==='type'?'tbox':'abox');
+    if(cy)cy.animate({center:{eles:cy.getElementById(node.key)},duration:180});
+    closeDrawers();
   }
   function exprView(expr) {
     const box = make('div','rule-expression');
@@ -422,6 +493,7 @@
   // Place each parent midway between its outer children. Use longest path
   // ranks for multiple inheritance, keeping every original cross-link.
   function typePositions(g){
+    const nodeHeight=maxHeight(g,'tbox');
     const ids=g.nodes.map(n=>n.id), degree=new Map(ids.map(id=>[id,0]));
     const kids=new Map(ids.map(id=>[id,[]])), rank=new Map(ids.map(id=>[id,0]));
     for(const {a,b} of g.edges){kids.get(b).push(a);degree.set(a,degree.get(a)+1);}
@@ -453,8 +525,9 @@
 
   // Separate connected components, then rank by distance from supply,
   // controller, assembly or pipe. Ranks never imply flow direction.
-  const layerGap=148;
   function equipmentPositions(g){
+    const nodeHeight=maxHeight(g,'abox'), layerGap=nodeHeight+72;
+    cy.data('layerGap',layerGap);
     const order=new Map(g.nodes.map((n,i)=>[n.id,i]));
     const adj=new Map(g.nodes.map(n=>[n.id,new Set()]));
     for(const {a,b} of g.edges){adj.get(a).add(b);adj.get(b).add(a);}
@@ -500,7 +573,7 @@
     if(band.length)flush();
     for(let i=0;i<singles.length;i+=columns){
       const row=singles.slice(i,i+columns);
-      row.forEach((id,j)=>pos.set(id,{x:(j-(row.length-1)/2)*240,y}));y+=104;
+      row.forEach((id,j)=>pos.set(id,{x:(j-(row.length-1)/2)*240,y}));y+=nodeHeight+28;
     }
     return pos;
   }
@@ -510,7 +583,7 @@
   }
   const edgeColor=e=>relationStyles[e.data('relation')]?.color || '#8296a3';
   const styles=[
-    {selector:'node',style:{shape:'round-rectangle',width:e=>e.data('scope')==='abox'?190:230,height:nodeHeight,'background-color':'#fff','border-color':'#dce4eb','border-width':1.2,'background-image':'data(image)','background-fit':'contain','background-width':'100%','background-height':'100%','background-image-containment':'inside','overlay-opacity':0}},
+    {selector:'node',style:{shape:'round-rectangle',width:e=>e.data('scope')==='abox'?190:230,height:e=>nodeLayout(e.data('record'),e.data('scope')).height,'background-color':'#fff','border-color':'#dce4eb','border-width':1.2,'background-image':'data(image)','background-fit':'contain','background-width':'100%','background-height':'100%','background-image-containment':'inside','overlay-opacity':0}},
     {selector:'edge',style:{'curve-style':'bezier','control-point-step-size':66,width:2,'line-color':edgeColor,'target-arrow-color':edgeColor,'target-arrow-shape':e=>e.data('record').directed?'triangle':'none','arrow-scale':0.8,'line-style':e=>relationStyles[e.data('relation')]?.dash?'dashed':'solid',label:'data(caption)','font-size':11,color:edgeColor,'text-background-color':'#f9fbfc','text-background-opacity':0.95,'text-background-padding':4,'text-background-shape':'round-rectangle','source-label':'data(portA)','target-label':'data(portB)','source-text-offset':20,'target-text-offset':20,'source-text-margin-x':e=>e.data('routePortX')||0,'target-text-margin-x':e=>e.data('routePortX')||0,'source-text-margin-y':e=>e.data('routePortY')??13,'target-text-margin-y':e=>e.data('routePortY')??13,'text-margin-x':e=>e.data('routeLabelX')||0,'text-margin-y':e=>e.data('routeLabelY')??-8,'overlay-opacity':0}},
     {selector:'edge[relation="IS_A"]',style:{'curve-style':'round-taxi','taxi-direction':'horizontal','taxi-turn':'50%','taxi-radius':12,'taxi-turn-min-distance':18}},
     {selector:'edge.route-directed',style:{'curve-style':e=>e.data('routeDirectedStyle')||'round-taxi','source-endpoint':'outside-to-node','target-endpoint':'outside-to-node','taxi-direction':'vertical','taxi-radius':12}},
@@ -530,7 +603,7 @@
     if(graph.data('view')!=='equipment')return;
     const nodes=graph.nodes().not('.filtered').map(n=>({id:n.id(),...n.position(),width:n.outerWidth(),height:n.outerHeight()}));
     const edges=graph.edges().not('.filtered').map(e=>({id:e.id(),source:e.source().id(),target:e.target().id(),directed:e.data('record').directed}));
-    const routes=EquipmentRouting.routeEdges(nodes,edges,layerGap);
+    const routes=EquipmentRouting.routeEdges(nodes,edges,graph.data('layerGap'));
     graph.batch(()=>{graph.edges().not('.filtered').forEach(e=>{const route=routes.get(e.id());e.data({routeDirectedStyle:route.directedStyle||'round-taxi',routeWeights:route.weights||[0.5],routeDistances:route.distances||[0],routeCurveDistance:route.curveDistance||66,routeLoopDirection:route.loopDirection||30,routeSourceEndpoint:route.sourceEndpoint||'outside-to-node',routeTargetEndpoint:route.targetEndpoint||'outside-to-node',routeLabelX:route.labelX||0,routeLabelY:route.labelY??-8,routePortX:route.portX||0,routePortY:route.portY??13});e.removeClass('route-straight route-orthogonal route-arc route-curve route-directed').addClass('route-'+route.kind);});});
   }
   function mountGraph() {
@@ -675,12 +748,11 @@
     }
     if (item?.members) {
       action('expand-group', '展开本组', () => {closeDrawers();expandGroup(item);});
-    } else if (item && item.a === undefined) {
-      const types = tab === 'type';
+    } else if (tab === 'equipment' && item && item.a === undefined) {
       const id = item.id;
-      if (trees[tab].children.get(id)?.length && (types || activeRelations.has('CONTAINS'))) {
+      if (trees[tab].children.get(id)?.length && activeRelations.has('CONTAINS')) {
         const closed = folded[tab].has(id);
-        action('branch', (closed ? '展开' : '收起') + (types ? '子类' : '部件'), () => {
+        action('branch', closed ? '展开部件' : '收起部件', () => {
           if (closed) folded[tab].delete(id); else folded[tab].add(id);
           updateGraph();
         });

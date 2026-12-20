@@ -53,8 +53,10 @@ async function verify(p) {
     await btn('展开本组');await check(14,18);
     await p.click('#type-tab');
     await check(15,14);
-    await select('Valve');await btn('展开子类');await check(21,20);
-    await btn('收起子类');await check(15,14);
+    await select('Valve');
+    assert.equal(await p.locator('#object-tools button').count(),0);
+    assert.equal(await p.locator('#object-properties h4').last().innerText(),'关联设备');
+    await check(15,14);
     await depth('全部展开');await check(34,33);
     await depth('仅前两级');await check(15,14);
     await p.click('#equipment-tab');

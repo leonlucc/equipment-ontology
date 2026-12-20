@@ -167,3 +167,7 @@ body{grid-template-rows:auto minmax(0,1fr) auto}.graph{min-height:220px}#cy{posi
   .graph-tools button { min-height: 36px; }
   .review-bar button, .review-bar .search, .tool-popup label { min-height: 36px; }
 }
+button.badge{cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+button.badge:hover,button.badge:focus-visible{background:#d6eee8;color:#07695e}
+.related-devices button.badge{max-width:100%;padding:5px 8px;background:#e9f5f1;color:#07695e}
+.related-devices button.badge:hover,.related-devices button.badge:focus-visible{background:#d6eee8}
