@@ -53,6 +53,7 @@ CATALOG = [
     ('DOMAIN_CONSTRAINT', 'Domain constraint triggered.'),
     ('ISOLATED_EQUIPMENT', 'Equipment has no relationship with another equipment node.'),
     ('DISCONNECTED_COMPONENT', 'Equipment component is disconnected from the rest of the ABox.'),
+    ('INVALID_MODEL_REFERENCE', 'Invalid use of an external model type.'),
 ]
 NUM = re.compile(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z')
 

@@ -12,6 +12,7 @@
   };
   const vals = (item, key) => item.properties.filter(p => p.key === key).flatMap(p => p.values.map(v => v.value));
   const name = item => vals(item, 'name')[0] || item.id || item.labels[0] || '';
+  const nodeTitle = item => name(item) + (item.model_link ? ' ↗' : '');
   const idKey = (file, id) => JSON.stringify([file, 'node', id]);
   const graphFor = tab => model[tab === 'type' ? 'tbox' : 'abox'];
   const nodeMaps = Object.fromEntries(['abox','tbox'].map(s => [s, new Map(model[s].nodes.map(n => [n.id, n]))]));
@@ -69,7 +70,7 @@
       Object.keys(glyphs).find(k=>k!=='Equipment'&&typeFamily(k).has(type))||'Equipment';
     const color = typeColors[known];
     const path = glyphs[known];
-    const title = xml(name(item)), identifier = xml(item.members?item.kind+'分组':item.id),width=scope==='abox'?190:230,iconX=scope==='abox'?10:14,iconSize=scope==='abox'?30:34,textX=scope==='abox'?52:62,textWidth=width-textX-12;
+    const title = xml(nodeTitle(item)), identifier = xml(item.members?item.kind+'分组':item.id),width=scope==='abox'?190:230,iconX=scope==='abox'?10:14,iconSize=scope==='abox'?30:34,textX=scope==='abox'?52:62,textWidth=width-textX-12;
     const text = (x,y,value,size,color) => {
       const units=Array.from(value.replace(/&[^;]+;/g,'x')).reduce((sum,c)=>sum+(c.charCodeAt(0)>255?1:.58),0);
       const fontSize=Math.min(size,textWidth/Math.max(1,units));
@@ -170,6 +171,16 @@
     $('#properties-title').textContent = device ? '静态属性' : item.effective ? '类型定义' : '属性';
     for (const label of item.labels) $('#object-badges').append(make('span','badge',label));
     const properties = $('#object-properties');
+    if (item.model_link) {
+      const {path, href, available} = item.model_link;
+      const link = make('a','model-link','打开设备本体 ↗');
+      link.href = href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.title = path;
+      properties.append(link, property('模型目录','model_ref',path));
+      if (!available) properties.append(make('p','empty-list','生成时未找到目标页面，请先生成该模型的拓扑页。'));
+    }
     if(item.links){
       $('#object-name').textContent=item.members?name(item):'聚合连线';
       $('#detail-title').textContent=item.members?'聚合详情':'聚合连线';
@@ -271,7 +282,7 @@
           function toggleBranch() {if(collapsed[kind].has(node.id))collapsed[kind].delete(node.id);else collapsed[kind].add(node.id);renderLists();}
           b.addEventListener('keydown', e => {if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {e.preventDefault();const close=e.key==='ArrowLeft';if(close)collapsed[kind].add(node.id);else collapsed[kind].delete(node.id);renderLists();}});
         }
-        b.append(make('span','row-name',name(node)),make('span','identifier',node.id));
+        b.append(make('span','row-name',nodeTitle(node)),make('span','identifier',node.id));
         b.onclick = () => {if(cy?.getElementById(node.key).hasClass('filtered')){
           folded[kind].clear();
           if(kind==='equipment'){

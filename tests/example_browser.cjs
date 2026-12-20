@@ -1,4 +1,4 @@
-// Run after generating both bundled examples. See tests/README.md.
+// Run after generating all bundled examples. See tests/README.md.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const {pathToFileURL} = require('node:url');
@@ -139,6 +139,23 @@ async function verify(p) {
   assert.equal(await p.isDisabled('#relation-trigger'),true);
   await p.click('#type-tab');await check(2,1);
   await depth('全部展开');await check(3,2);
+  await open('sluice-gate');
+  await check(4,5);
+  await select('H01');
+  const link = p.locator('.model-link');
+  const href = await link.getAttribute('href');
+  const [child] = await Promise.all([p.waitForEvent('popup'), link.click()]);
+  await child.waitForLoadState();
+  assert.equal(child.url(), new URL(href, p.url()).href);
+  assert.equal(await child.innerText('#total-equipment'), '8');
+  await child.close();
+  await select('C01');
+  assert.equal(await link.count(), 0);
+  await select('H02');
+  assert.equal(await link.getAttribute('href'), href);
+  await p.click('#type-tab');
+  await select('HydraulicHoist');
+  assert.equal(await link.getAttribute('href'), href);
   assert.deepEqual(errors,[]);
 }
 

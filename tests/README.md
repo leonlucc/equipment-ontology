@@ -14,11 +14,12 @@ node tests/routing.cjs
 
 覆盖水平／垂直直线、四个象限的正交折线、平行／反向边分离、绕开节点、自环及拥挤回退，并校验坐标转换和输入不变性；另覆盖相向边中点连接、平行线连接点分离，以及不同端点的分支间不共用长线段；对四个方向、2／3／5 条连接及混合正反向关系检查平行弧线的空间次序不发生翻转。
 
-生成两套示例（预期退出码均为 0）：
+生成三套示例（预期退出码均为 0）：
 
 ```sh
 python3 scripts/visualize.py assets/examples/stepper-motor
 python3 scripts/visualize.py assets/examples/hydraulic-hoist
+python3 scripts/visualize.py assets/examples/sluice-gate
 ```
 
 可选的前端 DOM／图数据回归检查需要 Node.js 20.19+ 和开发依赖 happy-dom 21.0.4。依赖可以安装到任意临时目录；不需要修改项目运行环境：
@@ -38,7 +39,7 @@ node tests/viewer_dom.mjs /tmp/equipment-viewer-tests/node_modules/happy-dom/lib
 - 从画布“更多”菜单导出的 PNG 可打开，节点图标、中文、过滤结果和图例颜色正确。规则页隐藏画布和导出入口。
 - 通过、违规、引擎缺失、领域规则不支持及结构损坏的页面状态与报告一致。
 
-两套教学示例的离线浏览器回归需要本机 Chrome 和开发依赖 playwright-core。先生成页面，再执行以下命令。若模块在项目中可解析，可省略模块路径。
+三套教学示例的离线浏览器回归需要本机 Chrome 和开发依赖 playwright-core。先生成页面，再执行以下命令。若模块在项目中可解析，可省略模块路径。
 
 ```sh
 node tests/example_browser.cjs /absolute/path/to/node_modules/playwright-core

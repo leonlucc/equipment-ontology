@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from urllib.parse import quote
 import webbrowser
 
 if __package__:
@@ -80,7 +81,22 @@ def property_values(item, key):
     return [v['value'] for prop in item['properties'] if prop['key'] == key for v in prop['values']]
 
 
-def build_data(model, inputs, report):
+def model_link(model, directory, reference):
+    page = model / reference / 'visualization' / 'topology.html'
+    try:
+        relative = Path(os.path.relpath(page, directory)).as_posix()
+    except ValueError:  # Separate Windows drives have no relative path.
+        href = page.absolute().as_uri()
+    else:
+        href = './' + quote(relative)
+    try:
+        available = page.is_file()
+    except OSError:
+        available = False
+    return {'path': reference, 'href': href, 'available': available}
+
+
+def build_data(model, inputs, report, output_dir=None):
     notes = []
     safe = report['checks']['structure'] == 'completed' and not any(
         d['id'] in BLOCKING and d['severity'] == 'error' for d in report['diagnostics'])
@@ -90,11 +106,19 @@ def build_data(model, inputs, report):
         text = inputs['tbox.yaml'].decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
         schema = validator.types_model.Model(text, validator.number, validator.NUM)
         graphs['tbox'] = type_graph(schema, text)
+        directory = output_dir or model / 'visualization'
+        links = {name: model_link(model, directory, ref) for name, ref in schema.references.items()}
+        for item in graphs['tbox']['nodes']:
+            if item['id'] in links:
+                item['model_link'] = links[item['id']]
         for item in graphs['abox']['nodes']:
             try:
                 fields = schema.resolve(item['labels'])
             except (KeyError, ValueError):
                 continue  # Invalid combinations have diagnostics, not inferred units.
+            for label in item['labels']:
+                if label in links:
+                    item['model_link'] = links[label]
             for prop in item['properties']:
                 key = prop['key']
                 if key.startswith('binding_'):
@@ -181,7 +205,7 @@ def generate(model, output=None, engine='souffle', timeout=30):
         raise ValueError('--output 必须为 .html 文件。')
     inputs = snapshot(model)
     report = validator.validate(model, engine=engine, timeout=timeout)
-    data = build_data(model, inputs, report)
+    data = build_data(model, inputs, report, output.parent)
     html = render(data)
     if snapshot(model) != inputs:
         raise ValueError('生成期间模型文件发生变化，请重新执行。')

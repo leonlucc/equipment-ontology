@@ -1,0 +1,15 @@
+types:
+  Equipment:
+    name: 设备
+    attributes:
+      name:
+        name: 设备名称
+        data_type: string
+        required: true
+  SluiceGate:
+    name: 水闸
+  HydraulicHoist:
+    name: 液压启闭机
+    model_ref: ../hydraulic-hoist/
+  Controller:
+    name: 控制柜

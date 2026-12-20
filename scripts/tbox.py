@@ -190,6 +190,8 @@ class Model:
     def __init__(self, text, number, numeric):
         data, marks = parse(text, number, numeric)
         self.types = data['types']
+        self.references = {name: spec['model_ref'] for name, spec in self.types.items()
+                           if 'model_ref' in spec}
         self.binding_template = data.get('binding_template')
         self.marks, self.lineage, self.effective = marks, {}, {}
         self.parents = {}
@@ -201,10 +203,20 @@ class Model:
                 start = marks.get(path + ('extends', i), pos)
                 if parent not in self.types:
                     raise Invalid(f'{name} 引用未声明父类型 {parent}', start, name, 23)
+                if parent in self.references:
+                    raise Invalid(f'{name} 不能继承外部引用类型 {parent}', start, name, 32)
         try:
             for name in TopologicalSorter(self.parents).static_order():
                 lineage = {name}.union(*(self.lineage[p] for p in self.parents[name]))
                 self.lineage[name] = lineage
+                if name in self.references:
+                    attributes = self.effective['Equipment']['attributes']
+                    self.effective[name] = {
+                        'attributes': {k: attributes[k] for k in ('name', 'source_ref') if k in attributes},
+                        'variables': {},
+                        'operations': {},
+                    }
+                    continue
                 try:
                     self.effective[name] = merge(self.types, lineage, self.lineage, self.binding_template)
                 except ValueError as exc:
@@ -214,12 +226,19 @@ class Model:
             raise Invalid(' -> '.join(exc.args[1]), marks['types', name], name, 13) from exc
 
     def resolve(self, labels):
+        references = self.references.keys() & labels
+        if references:
+            if len(set(labels) - {'Equipment'}) != 1:
+                raise ValueError('外部引用类型不能与其他具体类型组合')
+            return self.effective[next(iter(references))]
         if len(labels) == 1:
             return self.effective[labels[0]]
         lineage = set().union(*(self.lineage[t] for t in labels))
         return merge(self.types, lineage, self.lineage, self.binding_template)
 
     def check(self, rows, text, issue):
+        external = {row['id'] for row in rows if not row['direction']
+                    and any(label in self.references for label, _ in row['labels'])}
         for row in rows:
             obj = row['id']
             for key, values, pos in row['properties']:
@@ -233,6 +252,8 @@ class Model:
                 if len({v[0] for v in values}) > 1:
                     issue(25, key, pos, obj, 'MIXED_TYPES')
             if row['direction']:
+                if row['a'] in external and any(t == 'CONTAINS' for t, _ in row['labels']):
+                    issue(32, f"外部引用设备 {row['a']} 不能包含本地部件", row['pos'], obj)
                 if row['labels'] and not re.fullmatch('[A-Z][A-Z0-9]*(_[A-Z0-9]+)*', row['labels'][0][0]):
                     issue(25, '关系标签应采用 UPPER_SNAKE_CASE', row['pos'], obj)
                 continue
@@ -247,7 +268,7 @@ class Model:
             try:
                 effective = self.resolve(labels)
             except ValueError as exc:
-                issue(24, str(exc), row['pos'], obj)
+                issue(32 if obj in external else 24, str(exc), row['pos'], obj)
                 continue
             attrs = effective['attributes']
             seen = set()

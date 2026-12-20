@@ -2,12 +2,14 @@
 name: equipment-ontology
 description: 根据工程资料创建或修改设备静态本体，审查已有模型的符合性，或生成可离线查看的设备本体页面。
 metadata:
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # 设备本体建模
 
 ## 新建或修改模型
+
+引用独立模型时，类型只声明名称、可选说明和相对目录 `model_ref`，参见[水闸示例](assets/examples/sluice-gate/tbox.yaml)。各模型独立校验、生成页面。
 
 1. 根据工程资料和建模目的确定设备范围、粒度及事实依据。修改时先查看现有模型。按[建模规范](references/specification.md)确定适用要求。
 2. 在 `tbox.yaml` 定义设备类型，在 `abox.pg` 记录实例事实，按需在 `tbox.dl` 补充领域规则。选型时查阅[参考词汇表](references/vocabulary.md)，检查类型文件结构时使用 [TBox Schema](assets/tbox.schema.json)，编写规则时查阅[映射与执行约定](references/mapping.md)和[公共规则库](assets/core.dl)。

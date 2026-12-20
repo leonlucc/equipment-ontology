@@ -2,6 +2,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from urllib.parse import urljoin
 
 from scripts import validate as v, visualize
 
@@ -40,6 +41,70 @@ class YamlTests(unittest.TestCase):
     def expect(self, code):
         report = self.report()
         self.assertIn(code, [d['code'] for d in report['diagnostics']], report)
+
+    def test_model_reference_schema(self):
+        base = self.base + '  Pump: {name: 泵, model_ref: ../pump%s}\n'
+        for extra in ('extends: [Equipment]', 'attributes: {}', 'variables: {}', 'operations: {}'):
+            with self.subTest(extra=extra):
+                self.yaml.write_text(base % (', ' + extra))
+                self.expect('INVALID_SCHEMA')
+        for path in ('""', '" "', '/pump', '//host/pump', 'https://host', "'C:\\pump'", "'..\\pump'", '42'):
+            with self.subTest(path=path):
+                self.yaml.write_text((base % '').replace('../pump', path))
+                self.expect('INVALID_SCHEMA')
+        self.yaml.write_text(self.base.replace('name: 设备', 'name: 设备\n    model_ref: ../pump'))
+        self.expect('INVALID_SCHEMA')
+        self.yaml.write_text(base % '' + '  Module: {name: 组件, extends: [Pump]}\n')
+        self.expect('INVALID_MODEL_REFERENCE')
+
+    def test_model_reference_boundary(self):
+        self.yaml.write_text('''types:
+  Equipment:
+    name: 设备
+    attributes:
+      name: {data_type: string, required: true}
+      source_ref: {data_type: string, multiple: true}
+      speed: {data_type: number, required: true}
+    variables:
+      actual: {data_type: number}
+    operations:
+      start: {}
+  Pump: {name: 泵, model_ref: "./液压 #1/"}
+  Motor: {name: 电机}
+  Valve: {name: 阀, model_ref: ../valve}
+''')
+        device = 'p :Equipment :Pump name:"P" source_ref:"a","b"'
+        local = 'm :Equipment :Motor name:"M" speed:5\n'
+        for invalid, code in [
+            (device + ' speed:1', 'INVALID_ATTRIBUTE'),
+            (device + ' binding_actual:"plc"', 'INVALID_BINDING'),
+            (device.replace(':Pump', ':Pump :Motor'), 'INVALID_MODEL_REFERENCE'),
+            (device.replace(':Pump', ':Pump :Valve'), 'INVALID_MODEL_REFERENCE'),
+            ('r: p -> m :CONTAINS\n' + device, 'INVALID_MODEL_REFERENCE'),
+        ]:
+            with self.subTest(invalid=invalid):
+                self.pg.write_text(local + invalid)
+                self.expect(code)
+        self.pg.write_text(local + device + '\nr: m -> p :CONTAINS\ns: p -- m :MECHANICAL')
+        output = self.path / 'pages' / 'nested' / 'index.html'
+        _, data = visualize.generate(self.path, output, engine='__missing__')
+        self.assertEqual([d['code'] for d in data['validation']['diagnostics']], ['ENGINE_UNAVAILABLE'])
+        pump = next(t for t in data['tbox']['nodes'] if t['id'] == 'Pump')
+        self.assertEqual(set(pump['effective']['attributes']), {'name', 'source_ref'})
+        self.assertFalse(pump['effective']['variables'])
+        self.assertFalse(pump['effective']['operations'])
+        link = pump['model_link']
+        self.assertEqual(link, data['abox']['nodes'][1]['model_link'])
+        self.assertNotIn('model_link', data['abox']['nodes'][0])
+        self.assertFalse(link['available'])
+        self.assertIn('%20%231', link['href'])
+        target = self.path / '液压 #1' / 'visualization' / 'topology.html'
+        target.parent.mkdir(parents=True)
+        target.touch()
+        (target.parent.parent / 'tbox.yaml').write_text('malformed: [')
+        _, data = visualize.generate(self.path, output, engine='__missing__')
+        self.assertEqual(urljoin(output.as_uri(), link['href']), target.as_uri())
+        self.assertTrue(data['abox']['nodes'][1]['model_link']['available'])
 
     def test_yaml_profile(self):
         for line in ['foo: 2', 'foo: null', 'foo: &id x', 'foo: *x', 'foo: !!str 1',
