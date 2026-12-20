@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 from scripts import validate as v
 
-TBOX = '''types:
+TBOX = '''version: "0.1.0"
+types:
   Equipment:
     name: 设备
     attributes:
@@ -248,9 +249,18 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.assertIsNone(report['skill_version'])
         self.assertEqual(self.diagnostic(report, 'EO-027')['file'], str(skill))
 
-    def test_model_version_is_rejected(self):
-        self.write(tbox=TBOX + 'version: "0.5.0"\n')
-        self.diagnostic(self.report(), 'EO-022')
+    def test_model_version(self):
+        self.assertEqual(self.report()['model_version'], '0.1.0')
+        legacy = TBOX.split('\n', 1)[1]
+        self.write(tbox=legacy)
+        report = self.engine_report()
+        self.assertEqual(report['status'], 'passed')
+        self.assertIsNone(report['model_version'])
+        self.assertEqual(self.diagnostic(report, 'EO-033')['severity'], 'warning')
+        for invalid in ('1.0', '"01.0.0"', '"v1.2.3"', '"1.2.3\\n"'):
+            with self.subTest(version=invalid):
+                self.write(tbox=legacy + f'version: {invalid}\n')
+                self.diagnostic(self.report(), 'EO-022')
 
     @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
     def test_real_souffle_public_rules(self):

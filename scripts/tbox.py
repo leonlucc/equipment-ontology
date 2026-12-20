@@ -189,6 +189,7 @@ def merge(types, lineage, ancestry, binding_template):
 class Model:
     def __init__(self, text, number, numeric):
         data, marks = parse(text, number, numeric)
+        self.version = data.get('version')
         self.types = data['types']
         self.references = {name: spec['model_ref'] for name, spec in self.types.items()
                            if 'model_ref' in spec}

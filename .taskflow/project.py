@@ -50,7 +50,7 @@ def setup():
 def check():
     require(PYTHON.exists() and DOM.exists(), '先运行 ./taskflow setup')
     version = run('souffle', '--version', capture=True)
-    require('Version: 2.5 ' in version and 'Word size: 64 bits' in version,
+    require(any(line.split()[:2] == ['Version:', '2.5'] for line in version.splitlines()) and 'Word size: 64 bits' in version,
             '需要 64 位 Soufflé 2.5，见 references/validation.md')
     run(PYTHON, '-m', 'unittest', 'discover', '-s', 'tests')
     for name in ('stepper-motor', 'hydraulic-hoist'):

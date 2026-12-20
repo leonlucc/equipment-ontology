@@ -31,6 +31,10 @@ window.eval(fs.readFileSync(path.join(root,'assets/topology/aggregate.js'),'utf8
 window.eval(fs.readFileSync(path.join(root,'assets/topology/viewer.js'),'utf8'));
 const doc=window.document,$=s=>doc.querySelector(s),all=s=>[...doc.querySelectorAll(s)];
 try {
+  const report=JSON.parse($('#model-data').textContent).validation;
+  const label=report.model_version?'v'+report.model_version:'未标版本';
+  assert.equal($('#model-version').textContent,label);
+  assert.ok(doc.title.includes(label));
   assert.equal(instances.length,1);const equipment=instances[0];
   assert.equal(equipment.nodes().length,8);assert.equal(equipment.edges().length,17);
   assert.ok(equipment.nodes().every(n=>n.width()===190));

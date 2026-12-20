@@ -837,7 +837,7 @@
   }
   function validationDialog() {
     const pane=$('#validation-content');pane.replaceChildren();
-    const report=model.validation;pane.append(make('p','dialog-note',`总体状态：${report.status}`));
+    const report=model.validation;pane.append(make('p','dialog-note',`模型版本：${versionLabel} · 技能版本：${report.skill_version||"未知"} · 总体状态：${report.status}`));
     const stages={structure:'结构',mapping:'映射',public_rules:'公共规则',domain_rules:'领域规则'};
     const states={completed:'已完成',not_run:'未运行',not_supported:'不支持',not_applicable:'不适用',failed:'失败'};
     for(const [key,value]of Object.entries(report.checks))pane.append(make('p','dialog-note',`${stages[key]||key}：${states[value]||value}`));
@@ -873,10 +873,13 @@
       await new Promise(requestAnimationFrame);
       const image=await cy.png({output:'blob-promise',bg:'#f9fbfc',scale:2,full:false});
       const blob=await withLegend(image);
-      const url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download=(model.model.name+'-'+(tab==='type'?'类型视图':'设备视图')).replace(/[\\/:*?"<>|]/g,'_')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      const url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download=(model.model.name+'-'+versionLabel+'-'+(tab==='type'?'类型视图':'设备视图')).replace(/[\\/:*?"<>|]/g,'_')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch(e){toast('PNG 导出失败：'+e.message);}finally{button.disabled=tab==='rules'||!model.graph_available;}
   }
-  $('#model-name').textContent=model.model.name;document.title=model.model.name+' · 设备本体模型';
+  const versionLabel=model.validation.model_version?'v'+model.validation.model_version:'未标版本';
+  $('#model-version').textContent=versionLabel;
+  $('#model-name').textContent=model.model.name;
+  document.title=model.model.name+' '+versionLabel+' · 设备本体模型';
   $('#model-files').textContent=model.model.directory+' / '+model.model.files.map(f=>f.name).join(' + ');
   const status={passed:'已支持检查通过',failed:'校验失败',incomplete:'校验未完成'};
   $('#validation-status').textContent='◷ '+status[model.validation.status];$('#validation-status').classList.add(model.validation.status);

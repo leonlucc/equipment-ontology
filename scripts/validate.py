@@ -54,6 +54,7 @@ CATALOG = [
     ('ISOLATED_EQUIPMENT', 'Equipment has no relationship with another equipment node.'),
     ('DISCONNECTED_COMPONENT', 'Equipment component is disconnected from the rest of the ABox.'),
     ('INVALID_MODEL_REFERENCE', 'Invalid use of an external model type.'),
+    ('MISSING_MODEL_VERSION', 'Model version is not specified.'),
 ]
 NUM = re.compile(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z')
 
@@ -290,7 +291,7 @@ def emit(diags, n, reason, path=None, text='', pos=None, obj=None, reason_code=N
     line = text.count('\n', 0, pos) + 1 if pos is not None else None
     column = pos - text.rfind('\n', 0, pos) if pos is not None else None
     diags.append(dict(id=f'EO-{n:03d}', code=code, message=message,
-                      severity='warning' if n in (17, 30, 31) else 'error', reason=reason,
+                      severity='warning' if n in (17, 30, 31, 33) else 'error', reason=reason,
                       reason_code=reason_code, file=str(path) if path else None,
                       line=line, column=column, object_id=obj,
                       constraint_id=code if 12 <= n <= 17 else None))
@@ -608,9 +609,13 @@ def validate(model, engine='souffle', timeout=30):
                 diags[-1]['object_kind'] = object_kind
             if n == 29:
                 diags[-1].update(constraint_id=constraint, severity='warning' if kind == 'warning' else 'error')
+    model_version = tbox.version if tbox is not None else None
+    if tbox is not None and model_version is None:
+        emit(diags, 33, 'Add a top-level version string to tbox.yaml.', yaml_path)
     incomplete = bool(limitations) or any(d['id'] in ('EO-001', 'EO-002', 'EO-018', 'EO-019', 'EO-020', 'EO-027') for d in diags)
     status = 'incomplete' if incomplete else 'failed' if any(d['severity'] == 'error' for d in diags) else 'passed'
-    return {'status': status, 'skill_version': skill_version, 'diagnostics': diags, 'checks': checks,
+    return {'status': status, 'skill_version': skill_version,
+            'model_version': model_version, 'diagnostics': diags, 'checks': checks,
             'derived': derived, 'limitations': limitations,
             'scope': 'TBox and ABox validation; external bindings and engineering facts require review.'}
 
@@ -629,6 +634,7 @@ def main():
         print(json.dumps(report, ensure_ascii=True, indent=2))
     else:
         print('Status: ' + report['status'])
+        print('Model version: ' + (report['model_version'] or 'unavailable'))
         print('Skill version: ' + (report['skill_version'] or 'unavailable'))
         for d in report['diagnostics']:
             print(f"{d['id']} {d['severity']} {d['file'] or '-'}:{d['line'] or '-'}:{d['column'] or '-'} {d['message']} {d['reason']}")

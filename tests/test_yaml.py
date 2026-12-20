@@ -88,7 +88,7 @@ class YamlTests(unittest.TestCase):
         self.pg.write_text(local + device + '\nr: m -> p :CONTAINS\ns: p -- m :MECHANICAL')
         output = self.path / 'pages' / 'nested' / 'index.html'
         _, data = visualize.generate(self.path, output, engine='__missing__')
-        self.assertEqual([d['code'] for d in data['validation']['diagnostics']], ['ENGINE_UNAVAILABLE'])
+        self.assertEqual([d['code'] for d in data['validation']['diagnostics']], ['ENGINE_UNAVAILABLE', 'MISSING_MODEL_VERSION'])
         pump = next(t for t in data['tbox']['nodes'] if t['id'] == 'Pump')
         self.assertEqual(set(pump['effective']['attributes']), {'name', 'source_ref'})
         self.assertFalse(pump['effective']['variables'])
@@ -224,7 +224,7 @@ class YamlTests(unittest.TestCase):
         self.pg.write_text('x :Equipment # [VERIFY] x name unknown')
         self.assertEqual(self.report()['diagnostics'][0]['reason_code'], 'MISSING_REQUIRED')
         self.yaml.write_text(self.base.replace(', required: true', ''))
-        self.assertEqual([d['code'] for d in self.report()['diagnostics']], ['ENGINE_UNAVAILABLE'])
+        self.assertEqual([d['code'] for d in self.report()['diagnostics']], ['ENGINE_UNAVAILABLE', 'MISSING_MODEL_VERSION'])
 
     def test_relationship_properties(self):
         prefix = 'x :Equipment name:"X"\ny :Equipment name:"Y"\ne: x -- y :'
@@ -234,7 +234,7 @@ class YamlTests(unittest.TestCase):
             self.pg.write_text(prefix + suffix)
             self.assertEqual(self.report()['diagnostics'][0]['reason_code'], reason)
         self.pg.write_text(prefix + 'MECHANICAL x:1,1.0,2')
-        self.assertEqual([d['code'] for d in self.report()['diagnostics']], ['ENGINE_UNAVAILABLE'])
+        self.assertEqual([d['code'] for d in self.report()['diagnostics']], ['ENGINE_UNAVAILABLE', 'MISSING_MODEL_VERSION'])
         schema = v.types_model.Model(self.base, v.number, v.NUM)
         facts = v.facts(schema, v.Parser(self.pg.read_text()).parse())
         self.assertEqual(facts.count('relationship_property_number('), 2)

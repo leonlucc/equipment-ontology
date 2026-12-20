@@ -84,6 +84,8 @@ python3 scripts/validate.py /path/to/model --engine /path/to/souffle --timeout 3
 
 工具状态仅表示形式化检查结果。按[符合性判定](specification.md#44-符合性判定)结合人工核查验收。已确认违规时，即使其他检查未完成，模型仍不符合。无已知违规但多父组成尚未核实时，模型待判定。
 
+JSON 报告的 `model_version` 和文本报告的 `Model version` 取自 `tbox.yaml` 顶层的 `version`。缺失时报告 EO-033，格式错误报告 EO-022。无法取得版本时分别输出 `null` 和 `unavailable`。
+
 JSON 报告的 `skill_version` 及文本报告的 `Skill version` 取自 `SKILL.md` 的 `metadata.version`。无法读取技能版本时报告 EO-027。复核时应使用同一技能发布版本。
 
 `checks` 记录结构、映射、公共规则和领域规则阶段。`completed` 表示检查已执行，不表示无错误；未执行为 `not_run`，公共规则执行失败为 `failed`。
@@ -136,6 +138,7 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 | EO-030 | `ISOLATED_EQUIPMENT` | Equipment has no relationship with another equipment node. | 警告 | 多设备 ABox 中，设备与其他节点无边 | 检查设备的不同节点邻居 |
 | EO-031 | `DISCONNECTED_COMPONENT` | Equipment component is disconnected from the rest of the ABox. | 警告 | 多个连通分量中含两台及以上设备的分量 | 遍历弱连通分量 |
 | EO-032 | `INVALID_MODEL_REFERENCE` | Invalid use of an external model type. | 错误 | 引用类型的继承、标签组合或组成方向违规 | TBox 与 ABox 校验 |
+| EO-033 | `MISSING_MODEL_VERSION` | Model version is not specified. | 警告 | 未声明整套模型版本 | 在 tbox.yaml 顶层补充 version |
 
 ## 结构与数值原因分类
 
