@@ -12,7 +12,7 @@
 
 /* Viewport shell: only the graph belongs inside the SVG. */
 html{background:#e9eef2}
-body{width:min(100%,1760px);height:100dvh;min-height:0;margin:0 auto;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden;border-inline:1px solid #e0e7ed;background:#fff}
+body{width:100%;height:100dvh;min-height:0;margin:0 auto;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden;border-inline:1px solid #e0e7ed;background:#fff}
 .preview-note{min-width:0;padding:8px 24px}.preview-note span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header{min-width:0;gap:20px;padding:18px 24px;flex-wrap:nowrap}.model-meta{padding-left:20px}.model-line{gap:12px}.model-line h2{white-space:nowrap}
 .workspace{grid-template-columns:258px minmax(0,1fr) 320px;min-height:0;overflow:hidden}
@@ -26,7 +26,7 @@ header{min-width:0;gap:20px;padding:18px 24px;flex-wrap:nowrap}.model-meta{paddi
 .rules-panel{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain}
 .stats{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,160px));gap:24px;padding:14px 24px;align-items:center;min-height:49px;line-height:20px;overflow:hidden;z-index:1}
 .stat{display:flex;align-items:center;justify-content:flex-start;flex-wrap:nowrap;gap:16px;min-width:0;white-space:nowrap;font-size:12px}.stat b{flex:none;font-size:17px;line-height:20px}
-@media(min-width:1600px){.workspace{grid-template-columns:280px minmax(0,1fr) 340px}.navigation,.details{padding:24px}.tab-bar{padding-inline:20px}}
+@media(min-width:1600px){.tab-bar{padding-inline:20px}}
 @media(min-width:761px) and (max-width:1250px){header{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 20px}.workspace{grid-template-columns:240px minmax(0,1fr)}.details{display:none}.details.drawer-open{display:block}.tab-bar{grid-template-columns:minmax(0,1fr) auto}.tab-bar .detail-trigger{display:inline-block;grid-column:2;font-size:11px;white-space:nowrap}.rules-view .tab-bar{grid-template-columns:minmax(0,1fr) auto}.rules-view .detail-trigger{grid-column:3}.drawer-close{display:block}.navigation>.drawer-close{display:none}}
 @media(max-width:760px){body{display:block;width:100%;height:auto;min-height:100dvh;overflow:visible;border:0}.preview-note{padding:7px 12px;gap:14px}header{padding:16px 12px;gap:12px;flex-wrap:wrap}.brand{width:100%}.model-meta{border:0;padding:0;flex-basis:100%}.model-line{gap:10px}.model-meta small{font-size:10px}.workspace{display:block;min-height:0;overflow:visible}.main-panel{overflow:visible}.navigation{display:none}.navigation.drawer-open,.details.drawer-open{display:block;overflow-y:auto;max-height:100dvh}.tab-bar{grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:8px 12px}.tab-bar .tabs{grid-area:1/2/2/3;justify-content:center;gap:clamp(5px,2vw,12px);padding:0}.tab-bar .tab{padding:8px 0 12px;font-size:clamp(11px,3.3vw,13px)}.tab-bar .tab.active:after{bottom:0}.tab-bar .mobile-trigger{display:block;grid-area:1/1/2/2;padding:6px 8px;min-height:32px;font-size:12px}.tab-bar .detail-trigger{grid-area:1/3/2/4}.graph{display:block;min-height:0;overflow:hidden}.desktop-graph,.type-diagram{display:none}.mobile-graph{display:block;position:static;width:100%;height:auto;min-height:0}.type-diagram.mobile-type{position:static;display:block;width:100%;height:auto;min-height:0}.rules-panel{overflow:visible;min-height:0}.stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;min-height:49px;padding:12px 8px}.stat{font-size:10px;gap:6px;justify-content:center;line-height:20px}.stat b{font-size:15px;line-height:20px}}
 
@@ -169,5 +169,16 @@ body{grid-template-rows:auto minmax(0,1fr) auto}.graph{min-height:220px}#cy{posi
 }
 button.badge{cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 button.badge:hover,button.badge:focus-visible{background:#d6eee8;color:#07695e}
-.related-devices button.badge{max-width:100%;padding:5px 8px;background:#e9f5f1;color:#07695e}
+.related-devices .badge{max-width:100%;padding:5px 8px;background:#e9f5f1;color:#07695e}
 .related-devices button.badge:hover,.related-devices button.badge:focus-visible{background:#d6eee8}
+
+/* Direct relationships in the inspector */
+#object-relations{margin-top:22px}
+#object-relations .member-group{margin:16px 0 6px}
+.related-devices{margin:8px 0}
+.relation-details summary{cursor:pointer;color:#60798a;font-size:12px;padding:3px 0}
+.relation-details summary:hover,.relation-details summary:focus-visible{color:#07695e}
+.relation-row{padding:10px 0;border-bottom:1px solid #edf1f4;font-size:12px;overflow-wrap:anywhere}
+.relation-row strong{display:block;margin-bottom:4px;font-weight:500}
+.relation-path{color:#60798a;font:11px/1.6 ui-monospace,monospace}
+.relation-row .property{padding:7px 0}

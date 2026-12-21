@@ -1,4 +1,5 @@
-version: "0.1.0"
+version: "0.3.0"
+name: 液压启闭机
 types:
   Equipment:
     name: 设备
@@ -48,45 +49,18 @@ types:
     name: 执行器
   Controller:
     name: 控制器
-  Sensor:
-    name: 传感器
-  LinearPositionSensor:
-    name: 直线位移传感器
-    extends: [Sensor]
-    variables:
-      position_actual:
-        name: 实测行程
-        role: actual
-        binding_template: "K01.{id}.stroke_pv"
-        data_type: number
-        unit: mm
-  HydraulicTank:
-    name: 液压油箱
-  HydraulicHoist:
-    name: 液压启闭机
-    attributes:
-      rated_lift_force:
-        name: 额定启门力
-        data_type: number
-        unit: kN
-        range: {min: 0, min_inclusive: false}
-      lift_height:
-        name: 启门高度
-        data_type: number
-        unit: m
-        range: {min: 0, min_inclusive: false}
     variables:
       opening_setpoint:
         name: 目标开度
         role: setpoint
-        binding_template: "K01.{id}.open_sp"
+        binding_template: "{id}.H01.open_sp"
         data_type: number
         unit: "%"
         range: {min: 0, max: 100}
       opening_actual:
         name: 实际开度
         role: calculated
-        binding_template: "K01.{id}.open_pv"
+        binding_template: "{id}.H01.open_pv"
         description: 控制器根据液压缸实测行程和开度标定换算，闸门全关时为 0%，全开时为 100%
         data_type: number
         unit: "%"
@@ -94,7 +68,7 @@ types:
       fault_alarm:
         name: 故障告警
         role: alarm
-        binding_template: "K01.{id}.fault"
+        binding_template: "{id}.H01.fault"
         description: 启闭机存在未解除的故障时为真
         data_type: boolean
     operations:
@@ -112,6 +86,20 @@ types:
         name: 停止启闭
         description: 请求停止当前启门或闭门动作
 
+  Sensor:
+    name: 传感器
+  LinearPositionSensor:
+    name: 直线位移传感器
+    extends: [Sensor]
+    variables:
+      position_actual:
+        name: 实测行程
+        role: actual
+        binding_template: "K01.{id}.stroke_pv"
+        data_type: number
+        unit: mm
+  HydraulicTank:
+    name: 液压油箱
   HydraulicCylinder:
     name: 液压缸
     extends: [Actuator]

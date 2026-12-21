@@ -17,6 +17,14 @@ const window=new Window({url:'http://localhost/',width:1600,height:1000,settings
 window.document.write(html);
 const dataElement=window.document.getElementById('model-data');
 const fixture=JSON.parse(dataElement.textContent);
+// Exercise assembly folding with a test-only parent, independent of the model boundary.
+assert.equal(fixture.abox.nodes.length,7);
+assert.equal(fixture.abox.edges.length,10);
+const synthetic = (kind,id) => ({id,key:JSON.stringify(['abox.pg',kind,id]),properties:[],source:{file:'abox.pg',line:1}});
+fixture.abox.edges.unshift(...fixture.abox.nodes.map(n=>({
+  ...synthetic('edge','test-'+n.id),labels:['CONTAINS'],a:'testAssembly',b:n.id,directed:true
+})));
+fixture.abox.nodes.unshift({...synthetic('node','testAssembly'),labels:['Equipment']});
 const longName='液压启闭机主油缸行程传感器安装位置监测设备';
 fixture.abox.nodes.find(n=>n.id==='S01').properties.find(p=>p.key==='name').values[0].value=longName;
 dataElement.textContent=JSON.stringify(fixture);
@@ -31,6 +39,7 @@ window.cytoscape=options=>{
   cy.mount=()=>cy;cy.unmount=()=>cy;cy.resize=()=>cy;cy.fit=()=>cy;cy.animate=()=>cy;
   instances.push(cy);return cy;
 };
+window.eval(fs.readFileSync(path.join(root,'assets/topology/layout.js'),'utf8'));
 window.eval(fs.readFileSync(path.join(root,'assets/topology/routing.js'),'utf8'));
 window.eval(fs.readFileSync(path.join(root,'assets/topology/aggregate.js'),'utf8'));
 window.eval(fs.readFileSync(path.join(root,'assets/topology/viewer.js'),'utf8'));
@@ -41,8 +50,20 @@ try {
   assert.equal($('#model-version').textContent,label);
   assert.ok(doc.title.includes(label));
   assert.equal(instances.length,1);const equipment=instances[0];
+  const frame=equipment.nodes('.space');
+  assert.equal(frame.length,1);
+  assert.equal(frame.style('border-style'),'dashed');
+  assert.deepEqual(frame.children().map(n=>n.data('record').id).sort(),['M01','P01','T01','V01']);
+  const frameMember=frame.children().first(), before=frame.outerWidth(), origin={...frameMember.position()};
+  frameMember.position({x:origin.x+1200,y:origin.y});
+  assert.ok(frame.outerWidth()>before);
+  frameMember.position(origin);
+  $('#toggle-spaces').click();
   assert.equal(equipment.nodes().length,8);assert.equal(equipment.edges().length,17);
   assert.ok(equipment.nodes().every(n=>n.width()===190));
+  $('#toggle-spaces').click();
+  assert.equal(equipment.nodes('.space').length,1);
+  $("#toggle-spaces").click(); // Verify the original routing with grouping disabled.
   const sensor=equipment.nodes().find(n=>n.data('record').id==='S01');
   const svg=decodeURIComponent(sensor.data('image'));
   const lines=Array.from(svg.matchAll(/font-size="15" fill="#2b4658">([^<]*)</g),m=>m[1]);
@@ -60,14 +81,17 @@ try {
   toggleAssembly('展开部件');
   assert.ok(assembly.hasClass('open'));
   const composition=equipment.edges().filter(e=>e.data('record').labels[0]==='CONTAINS');
-  assert.ok(composition.every(e=>e.hasClass('route-directed')));
-  assert.ok(composition.every(e=>e.data('routeSourceEndpoint')==='outside-to-node'&&e.data('routeTargetEndpoint')==='outside-to-node'));
+  assert.ok(composition.every(e=>e.source().position('y')<e.target().position('y')));
+  assert.ok(composition.every(e=>e.style('target-arrow-shape')==='triangle'));
+  assert.ok(composition.every(e=>e.data('routeSourceEndpoint')!=='outside-to-node'));
   assert.ok(composition.every(e=>e.data('record').directed));
   assert.equal(new Set(composition.map(e=>e.data('record').id)).size,7);
   const mechanical=equipment.edges().filter(e=>e.data('record').id==='R007')[0];
   assert.equal(mechanical.style('curve-style'),'straight');
   const fluidPair=equipment.edges().filter(e=>['R009','R010'].includes(e.data('record').id));
-  assert.ok(fluidPair.every(e=>e.style('curve-style')==='unbundled-bezier'));
+  assert.ok(fluidPair.every(e=>e.style('curve-style')==='round-segments'));
+  assert.notEqual(fluidPair[0].data('routeSourceEndpoint'),fluidPair[1].data('routeSourceEndpoint'));
+  assert.notEqual(fluidPair[0].data('routeTargetEndpoint'),fluidPair[1].data('routeTargetEndpoint'));
   const controlLinks=equipment.edges().filter(e=>['R011','R012'].includes(e.data('record').id));
   assert.ok(controlLinks.every(e=>e.style('curve-style')==='unbundled-bezier'));
   for(const e of controlLinks){const s=e.data('routeSourceEndpoint').split(' ').map(parseFloat),t=e.data('routeTargetEndpoint').split(' ').map(parseFloat);assert.ok(s[0]>0&&t[0]<0);assert.equal(s[1],t[1]);assert.ok(Math.abs(s[1])<=8);}
@@ -82,9 +106,10 @@ try {
   await new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)));
   assert.equal(mechanical.style('curve-style'),'straight');
 
-  assert.equal($('#total-types').textContent,'11');assert.equal($('#total-rules').textContent,'2');
+  assert.equal($('#total-types').textContent,'10');assert.equal($('#total-rules').textContent,'2');
   assert.ok(!doc.body.textContent.includes('加载本体模型'));assert.ok(!doc.body.textContent.includes('导出本体模型'));
   assert.equal($('#properties-title').textContent,'静态属性');
+  all('[data-kind="equipment"]').find(b=>b.textContent.includes('K01')).click();
   assert.equal($('#object-properties h4').textContent,'变量绑定');
   const rows=Array.from($('#object-properties').children);
   const boundRows=rows.slice(rows.indexOf($('#object-properties h4'))+1);
@@ -94,16 +119,34 @@ try {
   assert.ok(boundRows[0].querySelector('.key').textContent.includes('目标开度'));
   assert.equal(boundRows[0].querySelector('small').textContent,'opening_setpoint');
   assert.equal($('#object-properties .member-tag'),null);
-  assert.ok($('#object-properties').textContent.includes('500 kN'));
+  assert.equal($('#object-name').textContent,'控制器');
   const pump=all('[data-kind="equipment"]').find(b=>b.textContent.includes('P01'));pump.click();
   assert.equal($('#object-name').textContent,'液压泵');assert.ok($('#object-properties').textContent.includes('16 MPa'));
   assert.ok($('#object-properties').textContent.includes('设备清册:第3页\n技术手册:第12页'));
+  assert.deepEqual(all('#object-properties .property .key small').map(n=>n.textContent),
+    ['name','source_ref','rated_pressure','rated_flow','space_id','outlet_pressure']);
+  assert.deepEqual(all('#relation-groups h5').map(n=>n.firstChild.textContent),['物理组成','专业连接']);
+  assert.ok($('#object-properties').textContent.includes('1 号液压泵站 · SP01'));
+  assert.ok(!$('#relation-groups').textContent.includes('SP01'));
+  assert.ok($('#relation-groups').textContent.includes('所属总成'));
+  assert.equal(all('#relation-groups .relation-row').length,4);
   assert.ok(pump.classList.contains('active'));
   assert.equal($('#object-properties h4').nextElementSibling.querySelector('.value').textContent,'K01.P01.pressure');
   assert.ok($('#object-properties').textContent.includes('80 L/min'));
   all('[data-kind="equipment"]').find(b=>b.textContent.includes('C01')).click();
   assert.equal($('#object-properties h4'),null);
   assert.ok($('#object-properties').textContent.includes('4000 mm'));
+  assert.deepEqual(all('#relation-groups .relation-path').filter(n=>n.textContent.startsWith('FLUID')).map(n=>n.textContent),
+    ['FLUID · R009','FLUID · R010']);
+  assert.ok($('#relation-groups').textContent.includes('检测连接 ←'));
+  assert.ok(!$('#object-properties').textContent.includes('space_id'));
+  assert.equal(all('.related-devices button.badge').filter(b=>b.textContent==='电磁换向阀').length,1);
+  assert.ok(all('.relation-details').every(d=>!d.open));
+  $('#relation-groups button').click();
+  assert.equal($('#object-id').textContent,'testAssembly');
+  assert.ok($('#relation-groups').textContent.includes('包含部件'));
+  $('#relation-groups button').click();
+  assert.equal($('#object-id').textContent,'M01');
   const relation = id => $('[data-relation="'+id+'"]');
   const visibleEdges = () => equipment.edges().not('.filtered');
   $('#relation-trigger').click();
@@ -180,7 +223,8 @@ try {
   assert.equal(instances.length,2);
   assert.equal($('#detail-title').textContent,'类型详情');
   assert.equal(instances[1].nodes(':selected')[0].data('record').id,'HydraulicCylinder');
-  assert.equal($('#object-properties > :last-child').previousElementSibling.textContent,'关联设备');
+  assert.equal($('#object-relations h4').textContent,'关联关系');
+  assert.equal($('#relation-groups h5').firstChild.textContent,'关联设备');
   assert.deepEqual(all('.related-devices button').map(b=>b.textContent),['液压缸']);
   $('.related-devices button').click();
   assert.equal($('#detail-title').textContent,'设备详情');
@@ -191,15 +235,16 @@ try {
   assert.equal($('.related-devices').textContent,'暂无直接关联的设备');
   all('[data-kind="type"]').find(b=>b.textContent.includes('Equipment')).click();
   assert.equal(all('.related-devices button').length,8);
-  const types=instances[1];assert.equal(types.nodes().length,11);assert.equal(types.edges().length,10);assert.ok(types.nodes().every(n=>n.width()===230));
+  const types=instances[1];assert.equal(types.nodes().length,10);assert.equal(types.edges().length,9);assert.ok(types.nodes().every(n=>n.width()===230));
   assert.ok(types.nodes().every(n=>n.height()===76&&decodeURIComponent(n.data('image')).includes('viewBox="0 0 230 76"')));
   assert.ok(types.edges().every(e=>e.style('curve-style')==='round-taxi'));
-  all('[data-kind="type"]').find(b=>b.textContent.includes('HydraulicHoist')).click();
+  all('[data-kind="type"]').find(b=>b.textContent.includes('Controller')).click();
   for(const label of ['目标开度','实际开度','故障告警','设定开度','停止启闭','≤ 100',
-    '变量用途','calculated','绑定模板','K01.{id}.open_pv'])
+    '变量用途','calculated','绑定模板','{id}.H01.open_pv'])
     assert.ok($('#object-properties').textContent.includes(label),label);
   const cylinder=all('[data-kind="type"]').find(b=>b.textContent.includes('HydraulicCylinder'));cylinder.click();
   const values = $('#object-properties');
+  assert.deepEqual(all('#object-properties .member-id').map(n=>n.textContent),['name','source_ref','stroke']);
   assert.ok(values.textContent.includes('设备名称'));
   assert.ok(values.textContent.includes('继承'));
   assert.ok(!values.textContent.includes('{'));
@@ -213,14 +258,15 @@ try {
   assert.equal($('#search').parentElement,$('#review-bar'));
   assert.ok($('#equipment-tools').hidden && $('#type-tools').hidden);
   assert.ok($('#graph-panel').hidden);
+  assert.ok($('#object-relations').hidden);
   assert.equal(all('.rule-card').length,2);
   const first=all('.rule-card')[0];
-  assert.ok(first.textContent.includes('part_of'));
-  assert.equal(types.edges().filter(e=>e.data('record').implicit).length,8);
+  assert.ok(first.textContent.includes('instance_of'));
+  assert.equal(types.edges().filter(e=>e.data('record').implicit).length,7);
   const constraint=all('.rule-card')[1];
   assert.ok(constraint.textContent.includes('HOIST_MISSING_CYLINDER'));
   const raw=constraint.querySelector('details');raw.open=true;
-  assert.ok(raw.querySelector('code').textContent.includes('violation("HOIST_MISSING_CYLINDER",H)'));
+  assert.ok(raw.querySelector('code').textContent.includes('violation("HOIST_MISSING_CYLINDER","hydraulic-hoist")'));
   $('#search').value='HOIST_MISSING_CYLINDER';$('#search').dispatchEvent(new window.Event('input'));
   assert.equal(all('.rule-card:not(.no-match)').length,1);
   $('#search').value='';$('#search').dispatchEvent(new window.Event('input'));

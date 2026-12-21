@@ -66,8 +66,12 @@ class ViewerTests(unittest.TestCase):
         model = v.ROOT / 'assets/examples/hydraulic-hoist'
         inputs = v.snapshot(model)
         data = v.build_data(model, inputs, v.validator.validate(model, engine='__missing_souffle__'))
-        self.assertEqual(data['counts'], dict(equipment=8, relationships=17, types=11, rules=2))
+        self.assertEqual(data['counts'], dict(equipment=7, relationships=10, types=10, rules=2))
         self.assertEqual(data['model']['name'], '液压启闭机')
+        self.assertNotIn('H01', [n['id'] for n in data['abox']['nodes']])
+        self.assertFalse(any('CONTAINS' in e['labels'] for e in data['abox']['edges']))
+        self.assertEqual({n['id'] for n in data['abox']['nodes']
+                          if v.property_values(n, 'space_id') == ['SP01']}, {'M01','P01','V01','T01'})
         fluid = [e for e in data['abox']['edges'] if {e['a'], e['b']} == {'C01', 'V01'}]
         self.assertEqual([e['id'] for e in fluid], ['R009', 'R010'])
         self.assertEqual([v.property_values(e, 'port_a') for e in fluid], [['A'], ['B']])

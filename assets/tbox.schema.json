@@ -5,6 +5,7 @@
   "required": ["types"],
   "additionalProperties": false,
   "properties": {
+    "name": {"$ref": "#/$defs/text"},
     "version": {
       "description": "整套模型的版本号，格式为 MAJOR.MINOR.PATCH",
       "type": "string",
@@ -40,7 +41,7 @@
     }
   },
   "$defs": {
-    "typeId": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$", "not": {"const": "EquipmentType"}},
+    "typeId": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$", "not": {"enum": ["EquipmentType", "Space"]}},
     "text": {"type": "string", "minLength": 1},
     "bindingTemplate": {
       "type": "string",
@@ -84,6 +85,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/members",
+          "propertyNames": {"not": {"const": "space_id"}},
           "additionalProperties": {
             "$ref": "#/$defs/value",
             "properties": {"role": false, "binding_template": false}

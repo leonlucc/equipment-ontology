@@ -1,35 +1,30 @@
 # 教学示例，设备参数及测点标识仅用于演示。
-H01 :Equipment :HydraulicHoist name:"液压启闭机" rated_lift_force:500 lift_height:4
-    binding_opening_setpoint:"K01.H01.open_sp" binding_opening_actual:"K01.H01.open_pv"
-    binding_fault_alarm:"K01.H01.fault"
-M01 :Equipment :Motor name:"电动机" rated_power:30
-P01 :Equipment :Pump name:"液压泵" rated_pressure:16 rated_flow:80
+# 整机设计参数：额定启门力 500 kN，启门高度 4 m。H01 仅为控制器外部测点路径的一部分。
+M01 :Equipment :Motor name:"电动机" rated_power:30 space_id:"SP01"
+P01 :Equipment :Pump name:"液压泵" rated_pressure:16 rated_flow:80 space_id:"SP01"
     binding_outlet_pressure:"K01.P01.pressure" source_ref:"设备清册:第3页","技术手册:第12页"
-V01 :Equipment :Valve name:"电磁换向阀"
+V01 :Equipment :Valve name:"电磁换向阀" space_id:"SP01"
 C01 :Equipment :HydraulicCylinder name:"液压缸" stroke:4000
 K01 :Equipment :Controller name:"控制器"
+    binding_opening_setpoint:"K01.H01.open_sp" binding_opening_actual:"K01.H01.open_pv"
+    binding_fault_alarm:"K01.H01.fault"
 S01 :Equipment :LinearPositionSensor name:"液压缸行程传感器"
     binding_position_actual:"K01.S01.stroke_pv"
-T01 :Equipment :HydraulicTank name:"液压油箱"
-
-R001: H01 -> M01 :CONTAINS
-R002: H01 -> P01 :CONTAINS
-R003: H01 -> V01 :CONTAINS
-R004: H01 -> C01 :CONTAINS
-R005: H01 -> K01 :CONTAINS
-R006: H01 -> S01 :CONTAINS
+T01 :Equipment :HydraulicTank name:"液压油箱" space_id:"SP01"
 
 R007: M01 -- P01 :MECHANICAL connection_type:"shaft"
+# 油箱供油，泵经换向阀驱动油缸，换向阀经 T 口回油。
+R015: T01 -- P01 :FLUID port_a:"SUCTION" port_b:"IN" medium:"hydraulic_oil"
 R008: P01 -- V01 :FLUID port_a:"OUT" port_b:"P" medium:"hydraulic_oil"
 R009: C01 -- V01 :FLUID port_a:"A" port_b:"A" medium:"hydraulic_oil"
 R010: C01 -- V01 :FLUID port_a:"B" port_b:"B" medium:"hydraulic_oil"
+R016: V01 -- T01 :FLUID port_a:"T" port_b:"RETURN" medium:"hydraulic_oil"
+
 # 教学设定：K01 的 PoE 端口经 L01 为 S01 供电并接收行程数据。
 R011: K01 -- S01 :ELECTRICAL line_id:"L01" connection_type:"PoE 供电"
 R012: K01 -- S01 :COMMUNICATION line_id:"L01" protocol:"Ethernet"
 R013: S01 -> C01 :DETECTION connection_type:"活塞杆行程检测"
-R014: H01 -> T01 :CONTAINS
-
-# 油箱向泵供油，换向阀经 T 口回油。
-R015: T01 -- P01 :FLUID port_a:"SUCTION" port_b:"IN" medium:"hydraulic_oil"
-R016: V01 -- T01 :FLUID port_a:"T" port_b:"RETURN" medium:"hydraulic_oil"
 R017: K01 -- V01 :ELECTRICAL connection_type:"换向控制硬接线"
+
+# 教学设定：泵站内的设备共享空间，油缸位于站外。
+SP01 :Space name:"1 号液压泵站"

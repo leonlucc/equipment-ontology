@@ -345,13 +345,22 @@ def inspect_abox(rows, text, path, diags):
                 issue(10, 'Relationship must have exactly one semantic label.', 'INVALID_RELATION_LABEL_COUNT')
             if 'IS_A' in labels:
                 issue(10, 'ABox must not declare inheritance.', 'INVALID_ABOX_DECLARATION')
+            if 'LOCATED_IN' in labels:
+                issue(10, 'Replace LOCATED_IN with space_id on the equipment node.', 'INVALID_ABOX_DECLARATION')
             for label in ('CONTAINS', 'DETECTION'):
                 if label in labels and row['direction'] != '->':
                     issue(10, f'{label} must be directed.', 'INVALID_RELATION_DIRECTION')
         else:
             if 'EquipmentType' in labels:
                 issue(10, 'ABox must not declare type nodes.', 'INVALID_ABOX_DECLARATION')
-            if 'Equipment' not in labels:
+            if 'Space' in labels:
+                if labels != ['Space'] or keys != ['name']:
+                    issue(10, 'Space requires only :Space and name.', 'INVALID_SPACE')
+                else:
+                    values = row['properties'][0][1]
+                    if len(values) != 1 or values[0][0] != 'string' or not values[0][1].strip():
+                        issue(10, 'Space name must be a single nonblank string.', 'INVALID_SPACE')
+            elif 'Equipment' not in labels:
                 issue(10, 'Equipment node lacks Equipment.', 'MISSING_EQUIPMENT_LABEL')
         for key, values, _ in row['properties']:
             for kind, raw, value_pos in values:
@@ -359,21 +368,37 @@ def inspect_abox(rows, text, path, diags):
                     _, error = number(raw)
                     if error:
                         issue(11, f'Property {key!r} value {raw!r} cannot be mapped: {error}.', error, value_pos)
+    spaces = {key for key, node in nodes.items() if any(t == 'Space' for t, _ in node['labels'])}
     for row in rows:
         if row['direction']:
             for endpoint in (row['a'], row['b']):
                 if endpoint not in nodes:
                     emit(diags, 6, f'Endpoint {endpoint!r} is not explicitly declared.', path,
                          text, row['pos'], row['id'])
+            a, b = row['a'], row['b']
+            if a not in nodes or b not in nodes or len(row['labels']) != 1:
+                continue
+            if a in spaces or b in spaces:
+                emit(diags, 10, 'Relationship endpoints must be equipment.',
+                     path, text, row['pos'], row['id'], 'INVALID_SPACE_ENDPOINT')
+        elif row['id'] not in spaces:
+            for key, values, pos in row['properties']:
+                if key != 'space_id':
+                    continue
+                if (len(values) != 1 or values[0][0] != 'string'
+                        or not values[0][1].strip() or values[0][1] not in spaces):
+                    emit(diags, 10, 'space_id must reference one declared Space in this model.',
+                         path, text, pos, row['id'], 'INVALID_SPACE_REFERENCE')
     return nodes, edges
 
 
 def inspect_topology(rows, nodes, text, path, diags):
+    nodes = {key: node for key, node in nodes.items() if node['labels'][0][0] != 'Space'}
     if len(nodes) < 2:
         return
     neighbors = {node: [] for node in nodes}
     for row in rows:
-        if row['direction'] is not None and row['a'] != row['b']:
+        if row['direction'] and row['a'] != row['b']:
             neighbors[row['a']].append(row['b'])
             neighbors[row['b']].append(row['a'])
 
@@ -419,6 +444,9 @@ def facts(tbox, abox):
         if edge:
             fact('relationship', row['id'], row['a'], row['b'], row['labels'][0][0],
                  'directed' if row['direction'] == '->' else 'undirected')
+        elif row['labels'][0][0] == 'Space':
+            fact('space', row['id'], row['properties'][0][1][0][1])
+            continue
         else:
             fact('equipment', row['id'])
             for label, _ in row['labels']:

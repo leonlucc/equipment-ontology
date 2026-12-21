@@ -9,8 +9,8 @@
     const out=[];
     for(const p of points){
       if(out.length&&equal(out.at(-1),p))continue;
-      while(out.length>1){const a=out.at(-2),b=out.at(-1);if(!((same(a.x,b.x)&&same(b.x,p.x))||(same(a.y,b.y)&&same(b.y,p.y))))break;if((b.x-a.x)*(p.x-b.x)+(b.y-a.y)*(p.y-b.y)<0)break;out.pop();}
-      out.push({x:p.x,y:p.y});
+      while(out.length>1){const a=out.at(-2),b=out.at(-1);if(!((same(a.x,b.x)&&same(b.x,p.x))||(same(a.y,b.y)&&same(b.y,p.y))))break;out.pop();}
+      if(!out.length||!equal(out.at(-1),p))out.push({x:p.x,y:p.y});
     }
     return out;
   }
@@ -76,37 +76,87 @@
   function routeEdges(nodes,edges,layerGap=0){
     const map=new Map(nodes.map(n=>[n.id,n])),boxes=nodes.map(box),pairs=new Map(),routes=new Map(),occupied=[],slots=new Map();
     for(const e of edges){
-      if(e.directed){const s=map.get(e.source),t=map.get(e.target);routes.set(e.id,{kind:'directed',points:[],directedStyle:e.source===e.target?'bezier':s&&t&&(same(s.x,t.x)||same(s.y,t.y))?'straight':'round-taxi'});continue;}
+      if(e.directed&&(!layerGap||e.source===e.target)){const s=map.get(e.source),t=map.get(e.target);routes.set(e.id,{kind:'directed',points:[],directedStyle:e.source===e.target?'bezier':s&&t&&(same(s.x,t.x)||same(s.y,t.y))?'straight':'round-taxi'});continue;}
       const key=JSON.stringify([e.source,e.target].sort());if(!pairs.has(key))pairs.set(key,[]);pairs.get(key).push(e);}
     const groups=[...pairs.values()];
-    // Fan adjacent layers through the gap between them. Order attachment
-    // points by the opposite endpoint and nest long runs nearest the hub.
-    const fans=new Map();
-    function fan(node,other){
-      const key=JSON.stringify([node.id,Math.sign(other.y-node.y)]);
-      if(!fans.has(key))fans.set(key,[]);
-      return fans.get(key);
+    // Plan both ends before routing. Incoming, outgoing, long and parallel
+    // links share the same spatial order on each face, independent of draw order.
+    const faces=new Map(),plans=new Map();
+    function port(node,face,other,edge){
+      if(!faces.has(node))faces.set(node,new Map());
+      const sides=faces.get(node);
+      if(!sides.has(face))sides.set(face,[]);
+      const list=sides.get(face),axis=normals[face].y?'x':'y';
+      const item={face,list,other,id:String(edge.id),position:other[axis],
+        distance:Math.abs(other.x-node.x)+Math.abs(other.y-node.y)};
+      list.push(item);
+      return item;
     }
-    if(layerGap)for(const group of groups){
-      const e=group[0],s=map.get(e.source),t=map.get(e.target);
-      if(group.length===1&&s&&t&&same(Math.abs(s.y-t.y),layerGap)){
-        fan(s,t).push(t);fan(t,s).push(s);
+    for(const group of groups)for(const e of group){
+      const s=map.get(e.source),t=map.get(e.target);
+      if(!s||!t||s===t||equal(s,t))continue;
+      const lateral=e.localSensor&&Math.abs(s.x-t.x)>(s.width+t.width)/2+50;
+      const vertical=layerGap&&Math.abs(s.y-t.y)>=layerGap-EPS;
+      const [sf,tf]=lateral?(s.x<t.x?['right','left']:['left','right']):vertical?(s.y<t.y?['bottom','top']:['top','bottom']):facePair(s,t);
+      plans.set(e,[port(s,sf,t,e),port(t,tf,s,e)]);
+    }
+    for(const [node,sides] of faces)for(const [face,list] of sides){
+      // A nearer neighbour can force a long link around its flank. Sort by
+      // the approach corridor here, not by the centre hidden behind it.
+      const nearest=list.slice().sort((a,b)=>Math.abs(a.other.y-node.y)-Math.abs(b.other.y-node.y));
+      if(normals[face].y)for(const p of list){
+        for(const {other} of nearest){
+          if(Math.abs(other.y-node.y)>=Math.abs(p.other.y-node.y)-EPS)break;
+          const margin=other.width/2+CLEARANCE;
+          if(Math.abs(p.position-other.x)>=margin||Math.abs(node.x-other.x)<=margin)continue;
+          p.position=other.x+Math.sign(node.x-other.x)*(margin+12);
+          break;
+        }
+      }
+      list.sort((a,b)=>a.position-b.position||a.distance-b.distance||
+        (a.id<b.id?-1:a.id>b.id?1:0));
+      const parallel=list.every(p=>p.other===list[0].other);
+      const limit=faceLimit(node,face);
+      // Separate a parallel bundle and an independent branch on opposite
+      // faces when their destinations have a clear left-to-right order.
+      const opposite=normals[face].y&&sides.get(face==='top'?'bottom':'top');
+      const split=parallel&&opposite&&Math.max(list.length,opposite.length)>1&&
+        opposite.every(p=>p.other===opposite[0].other)&&!same(list[0].other.x,opposite[0].other.x);
+      const count=list.length+(split?opposite.length:0);
+      const first=split&&list[0].other.x>opposite[0].other.x?opposite.length:0;
+      const pitch=Math.min(parallel&&!split?12:32,2*limit/Math.max(1,count-1));
+      for(const [i,p] of list.entries()){
+        p.offset=(first+i-(count-1)/2)*pitch;
+        // Tiny cards without usable face width need perimeter fallback.
+        if(!limit&&list.length>1)continue;
+        p.assigned=true;
+        for(const slot of ports(node))if(slot.face===face&&Math.abs(slot.offset-p.offset)<5)slot.uses++;
       }
     }
-    for(const list of fans.values())list.sort((a,b)=>a.x-b.x);
-    function fanRoute(s,t){
-      const sf=t.y>s.y?'bottom':'top',tf=t.y>s.y?'top':'bottom';
-      function offset(n,o){
-        const list=fan(n,o);
-        return (list.indexOf(o)-(list.length-1)/2)*Math.min(20,2*faceLimit(n,'top')/Math.max(1,list.length-1));
+    function fanRoute(s,t,[sp,tp]){
+      const sf=sp.face,tf=tp.face;
+      const a=attachment(s,sf,sp.offset),b=attachment(t,tf,tp.offset);
+      // The outermost runs turn closest to the hub, including one-sided fans.
+      const sourceHub=sp.list.length>=tp.list.length;
+      const hub=sourceHub?s:t,leaf=sourceHub?t:s;
+      const list=sourceHub?sp.list:tp.list;
+      const dx=leaf.x-hub.x;
+      const hubPort=sourceHub?sp:tp;
+      const depth=list.filter(p=>(p.position-hub.x)*dx>0&&
+        (hubPort.offset-p.offset)*dx>0).length;
+      const y=(a.y+b.y)/2+Math.sign(hub.y-leaf.y)*(depth-(list.length-1)/4)*Math.min(13,64/list.length);
+      // Shift crowded horizontal runs within the free band between the two cards.
+      let points,best=Infinity;
+      for(const shift of [0,-12,12,-24,24,-36,36,-48,48]){
+        const lane=y+shift;
+        if(lane<Math.min(a.y,b.y)+12||lane>Math.max(a.y,b.y)-12)continue;
+        const candidate=simplify([a,{x:a.x,y:lane},{x:b.x,y:lane},b]);
+        if(!clear(candidate,boxes,s.id,t.id))continue;
+        const cost=congestion(candidate,occupied)+Math.abs(shift);
+        if(cost<best){points=candidate;best=cost;}
+        if(best===0)break;
       }
-      const a=attachment(s,sf,offset(s,t)),b=attachment(t,tf,offset(t,s));
-      const hub=fan(s,t).length>=fan(t,s).length?s:t, leaf=hub===s?t:s;
-      const list=fan(hub,leaf);
-      const depth=Math.abs(list.indexOf(leaf)-(list.length-1)/2);
-      const y=(a.y+b.y)/2+Math.sign(hub.y-leaf.y)*(depth-(list.length-1)/4)*Math.min(13,80/list.length);
-      const points=simplify([a,{x:a.x,y},{x:b.x,y},b]);
-      if(!clear(points,boxes,s.id,t.id))return null;
+      if(!points)return null;
       return {kind:points.length===2?'straight':'orthogonal',points,
         ...(points.length>2?segments(points):{}),sourceEndpoint:endpoint(s,a),targetEndpoint:endpoint(t,b)};
     }
@@ -136,16 +186,26 @@
       const a=pick(sl,sf),b=pick(tl,tf);return [a,b];
     }
     function commit(id,route){routes.set(id,route);for(let i=1;i<route.points.length;i++)occupied.push([route.points[i-1],route.points[i]]);}
+    // Draw adjacent fans before selecting longer obstacle detours.
+    if(layerGap)for(const group of groups)for(const e of group){
+      const s=map.get(e.source),t=map.get(e.target);
+      if(!s||!t||!same(Math.abs(s.y-t.y),layerGap))continue;
+      if(group.length>1&&same(s.x,t.x))continue; // Preserve aligned parallel arcs.
+      const plan=plans.get(e);
+      if(!plan?.every(p=>p.assigned&&normals[p.face].y))continue;
+      const route=fanRoute(s,t,plan);
+      if(route)commit(e.id,route);
+    }
     for(const group of groups){
+
       for(let index=0;index<group.length;index++){
         const e=group[index],s=map.get(e.source),t=map.get(e.target),curve={kind:'curve',points:[],curveDistance:(index%2?-1:1)*(66+24*Math.floor(index/2))*(e.source<e.target?1:-1),loopDirection:30+index*35};
+        if(routes.has(e.id))continue;
         if(!s||!t){routes.set(e.id,curve);continue;}
-        if(layerGap&&group.length===1&&same(Math.abs(s.y-t.y),layerGap)){
-          const route=fanRoute(s,t);
-          if(route){commit(e.id,route);continue;}
-        }
-        const aligned=same(s.x,t.x)||same(s.y,t.y),[preferredSource,preferredTarget]=facePair(s,t),limit=Math.min(faceLimit(s,preferredSource),faceLimit(t,preferredTarget)),pitch=group.length>1?Math.min(12,2*limit/(group.length-1)):12;
-        const desired=(index-(group.length-1)/2)*pitch,[sp,tp]=reserve(s,preferredSource,t,preferredTarget,desired,aligned,group.length>1);
+        const aligned=same(s.x,t.x)||same(s.y,t.y),plan=plans.get(e);
+        const [preferredSource,preferredTarget]=plan?plan.map(p=>p.face):facePair(s,t);
+        const [sp,tp]=plan?.every(p=>p.assigned)?plan:
+          reserve(s,preferredSource,t,preferredTarget,0,aligned,group.length>1);
         const sf=sp.face,tf=tp.face,so=sp.offset,to=tp.offset,start=attachment(s,sf,so),end=attachment(t,tf,to);
         const meta={sourceEndpoint:endpoint(s,start),targetEndpoint:endpoint(t,end),sourceFace:sf,targetFace:tf,
           labelX:aligned&&same(s.x,t.x)&&group.length>1?(so<0?-32:32):0,
@@ -172,12 +232,27 @@
         const xs=[(a.x+b.x)/2+lane,Math.min(s.x-s.width/2,t.x-t.width/2)-40-index*24,Math.max(s.x+s.width/2,t.x+t.width/2)+40+index*24];
         const ys=[(a.y+b.y)/2+lane,Math.min(s.y-s.height/2,t.y-t.height/2)-40-index*24,Math.max(s.y+s.height/2,t.y+t.height/2)+40+index*24];
         const nearby=boxes.filter(r=>r.id!==s.id&&r.id!==t.id).sort((x,y)=>Math.abs((x.left+x.right)/2-(s.x+t.x)/2)+Math.abs((x.top+x.bottom)/2-(s.y+t.y)/2)-Math.abs((y.left+y.right)/2-(s.x+t.x)/2)-Math.abs((y.top+y.bottom)/2-(s.y+t.y)/2)).slice(0,3);
-        for(const r of nearby){xs.push(r.left-12,r.right+12);ys.push(r.top-12,r.bottom+12);}
+        const turnLanes=[];
+        for(const r of nearby){
+          xs.push(r.left-12,r.right+12);
+          ys.push(r.top-12,r.bottom+12);
+          // Leave a turn lane for each parallel line on the same side of a
+          // blocker. Otherwise the second line may turn through the first.
+          if(group.length>1&&sn.y&&tn.y&&sp.list){
+            const top=Math.min(a.y,b.y),bottom=Math.max(a.y,b.y);
+            if(top<r.top&&r.bottom<bottom){
+              const order=sp.list.filter(p=>p.other===t).indexOf(sp);
+              const sign=Math.sign((s.x-t.x)*(t.y-s.y));
+              const shift=sign*(order-(group.length-1)/2)*16;
+              turnLanes.push((top+r.top)/2+shift,(bottom+r.bottom)/2+shift);
+            }
+          }
+        }
         // Already occupied channels also offer shifted alternatives instead of reusing a long trunk.
         for(const [c,d]of occupied.slice(-16)){if(same(c.x,d.x))xs.push(c.x-16,c.x+16);else ys.push(c.y-16,c.y+16);}
         const candidates=[];
         for(const x of new Set(xs))candidates.push([start,a,{x,y:a.y},{x,y:b.y},b,end]);
-        for(const y of new Set(ys))candidates.push([start,a,{x:a.x,y},{x:b.x,y},b,end]);
+        for(const y of new Set([...turnLanes,...ys]))candidates.push([start,a,{x:a.x,y},{x:b.x,y},b,end]);
         for(const x of xs.slice(1,3))for(const y of ys.slice(1,3)){candidates.push([start,a,{x,y:a.y},{x,y},{x:b.x,y},b,end]);candidates.push([start,a,{x:a.x,y},{x,y},{x,y:b.y},b,end]);}
         const viable=[];
         for(const candidate of candidates){const points=simplify(candidate);if(points.length<3||!outward(points,sf,tf)||!clear(points,boxes,s.id,t.id))continue;viable.push({points,score:length(points)+(points.length-2)*20+congestion(points,occupied)});}

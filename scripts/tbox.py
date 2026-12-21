@@ -189,6 +189,7 @@ def merge(types, lineage, ancestry, binding_template):
 class Model:
     def __init__(self, text, number, numeric):
         data, marks = parse(text, number, numeric)
+        self.name = data.get('name')
         self.version = data.get('version')
         self.types = data['types']
         self.references = {name: spec['model_ref'] for name, spec in self.types.items()
@@ -243,7 +244,7 @@ class Model:
         for row in rows:
             obj = row['id']
             for key, values, pos in row['properties']:
-                if row['direction'] and key == 'relationship_id':
+                if row['direction'] and key in ('relationship_id', 'space_id'):
                     issue(25, key, pos, obj, 'RESERVED_EDGE_KEY')
                 if not re.fullmatch('[a-z][a-z0-9]*(_[a-z0-9]+)*', key):
                     issue(25, key, pos, obj, 'INVALID_KEY')
@@ -258,6 +259,8 @@ class Model:
                 if row['labels'] and not re.fullmatch('[A-Z][A-Z0-9]*(_[A-Z0-9]+)*', row['labels'][0][0]):
                     issue(25, '关系标签应采用 UPPER_SNAKE_CASE', row['pos'], obj)
                 continue
+            if any(t == 'Space' for t, _ in row['labels']):
+                continue  # Fixed space fields are checked by inspect_abox.
             labels = [t for t, _ in row['labels'] if t != 'Equipment'] or ['Equipment']
             unknown = set(labels) - self.types.keys()
             if unknown:
@@ -274,6 +277,8 @@ class Model:
             attrs = effective['attributes']
             seen = set()
             for key, values, pos in row['properties']:
+                if key == 'space_id':
+                    continue  # Checked against local Space nodes by inspect_abox.
                 seen.add(key)
                 if key.startswith('binding_'):
                     variable = key[8:]

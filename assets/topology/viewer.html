@@ -89,7 +89,7 @@
         <button id="zoom-out" aria-label="缩小">−</button><button id="zoom-in" aria-label="放大">+</button><button id="fit-small" aria-label="适配画布">适配</button>
         <div class="tool-menu">
           <button data-popup="canvas-menu" aria-controls="canvas-menu" aria-expanded="false" aria-label="更多画布操作">更多 ▾</button>
-          <div class="tool-popup popup-commands" id="canvas-menu" hidden><button id="relayout">重新布局</button><button id="export-png">导出 PNG</button></div>
+          <div class="tool-popup popup-commands" id="canvas-menu" hidden><button id="toggle-spaces" hidden>隐藏空间分组</button><button id="relayout">重新布局</button><button id="export-png">导出 PNG</button></div>
         </div>
       </div>
       <div class="empty-state" id="graph-empty" hidden></div>
@@ -102,6 +102,9 @@
     <div id="object-tools" class="object-tools" aria-label="所选对象操作" hidden></div>
     <div class="badges" id="object-badges"></div>
     <div class="properties"><h4 id="properties-title">静态属性</h4><div id="object-properties"></div></div>
+    <section class="properties" id="object-relations" aria-label="关联关系" hidden>
+      <h4>关联关系</h4><div id="relation-groups"></div>
+    </section>
   </aside>
 </div>
 <footer class="stats" aria-label="完整模型总数">
