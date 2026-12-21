@@ -11,7 +11,7 @@
 
 ### ABox 连通性
 
-PG 结构有效后，校验器检查整张 ABox 的弱连通性，无需 Soufflé。物理组成和所有专业连接均参与检查，有向边按无向边处理，自环无法连到其他设备。
+PG 结构有效后，校验器检查ABox 中设备的弱连通性（排除空间节点），无需 Soufflé。物理组成和所有专业连接均参与检查，有向边按无向边处理，自环无法连到其他设备。
 
 - 至少有两台设备时，每个没有连到其他设备的节点报告 EO-030。
 - 存在多个连通分量时，每个含两台及以上设备的分量报告 EO-031。报告以该分量中最早声明的设备作为定位点，JSON 的 `member_ids` 列出该分量的全部设备 ID。
@@ -84,6 +84,8 @@ python3 scripts/validate.py /path/to/model --engine /path/to/souffle --timeout 3
 
 工具状态仅表示形式化检查结果。按[符合性判定](specification.md#44-符合性判定)结合人工核查验收。已确认违规时，即使其他检查未完成，模型仍不符合。无已知违规但多父组成尚未核实时，模型待判定。
 
+JSON 报告的 `model_version` 和文本报告的 `Model version` 取自 `tbox.yaml` 顶层的 `version`。缺失时报告 EO-033，格式错误报告 EO-022。无法取得版本时分别输出 `null` 和 `unavailable`。
+
 JSON 报告的 `skill_version` 及文本报告的 `Skill version` 取自 `SKILL.md` 的 `metadata.version`。无法读取技能版本时报告 EO-027。复核时应使用同一技能发布版本。
 
 `checks` 记录结构、映射、公共规则和领域规则阶段。`completed` 表示检查已执行，不表示无错误；未执行为 `not_run`，公共规则执行失败为 `failed`。
@@ -136,15 +138,19 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 | EO-030 | `ISOLATED_EQUIPMENT` | Equipment has no relationship with another equipment node. | 警告 | 多设备 ABox 中，设备与其他节点无边 | 检查设备的不同节点邻居 |
 | EO-031 | `DISCONNECTED_COMPONENT` | Equipment component is disconnected from the rest of the ABox. | 警告 | 多个连通分量中含两台及以上设备的分量 | 遍历弱连通分量 |
 | EO-032 | `INVALID_MODEL_REFERENCE` | Invalid use of an external model type. | 错误 | 引用类型的继承、标签组合或组成方向违规 | TBox 与 ABox 校验 |
+| EO-033 | `MISSING_MODEL_VERSION` | Model version is not specified. | 警告 | 未声明整套模型版本 | 在 tbox.yaml 顶层补充 version |
 
 ## 结构与数值原因分类
 
 | 编号 | reason_code | 触发条件 |
 |---|---|---|
-| EO-010 | `INVALID_ABOX_DECLARATION` | ABox 声明 EquipmentType 节点或 IS_A 关系 |
+| EO-010 | `INVALID_ABOX_DECLARATION` | ABox 声明 EquipmentType 节点、IS_A 或已废弃的 LOCATED_IN 关系 |
 | EO-010 | `MISSING_EQUIPMENT_LABEL` | ABox 节点缺少 Equipment |
 | EO-010 | `INVALID_RELATION_LABEL_COUNT` | 关系语义标签数量不为 1 |
 | EO-010 | `INVALID_RELATION_DIRECTION` | CONTAINS 或 DETECTION 使用无向边 |
+| EO-010 | `INVALID_SPACE` | 空间混用标签、含额外属性或缺少有效的单值名称 |
+| EO-010 | `INVALID_SPACE_ENDPOINT` | 关系端点涉及空间 |
+| EO-010 | `INVALID_SPACE_REFERENCE` | `space_id` 不是单个非空白字符串，或未引用本模型的空间节点 |
 | EO-011 | `INTEGER_PRECISION_LOSS` | 数学整数无法精确映射；包括数值为整数的小数及科学记数形式 |
 | EO-011 | `NON_FINITE_NUMBER` | 非有限数值；PG 数值语法不接受 NaN/Infinity，该原因作为映射层防御检查保留 |
 | EO-011 | `NUMBER_OVERFLOW` | binary64 溢出或无法完成数值转换 |
@@ -152,7 +158,7 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 
 非整数正常舍入不报错；TBox 类型描述属性不映射为设备属性。数值原文不修改。原生 PG 多值属性按集合映射，无向边不生成反向基础事实并保持声明端点顺序。
 
-EO-025 的 `BLANK_NAME` 表示设备名称为空或仅含空白，`RESERVED_EDGE_KEY` 表示使用了保留边属性 `relationship_id`，`MIXED_TYPES` 表示同键多值类型不一致。名称必填但未提供时报告 `MISSING_REQUIRED`。
+EO-025 的 `BLANK_NAME` 表示设备名称为空或仅含空白，`RESERVED_EDGE_KEY` 表示使用了禁止用作边属性的 `relationship_id` 或 `space_id`，`MIXED_TYPES` 表示同键多值类型不一致。名称必填但未提供时报告 `MISSING_REQUIRED`。
 
 ## 回归检查
 

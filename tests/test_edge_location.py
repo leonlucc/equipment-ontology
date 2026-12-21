@@ -19,19 +19,19 @@ class EdgeLocationTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('souffle'), 'Soufflé is not installed')
     def test_relationship_warning(self):
         with (self.model / 'tbox.dl').open('a', encoding='utf-8') as rules:
-            rules.write('\nwarning("CHECK_EDGE",R) :- relationship(R,A,B,C,D), R = "R001".\n')
+            rules.write('\nwarning("CHECK_EDGE",R) :- relationship(R,A,B,C,D), R = "R007".\n')
         report = v.validate(self.model)
         self.assertEqual(report['status'], 'passed', report)
         diag, = [d for d in report['diagnostics'] if d['constraint_id'] == 'CHECK_EDGE']
         self.assertEqual(diag['file'], str(self.abox))
-        self.assertEqual((diag['object_id'], diag['object_kind']), ('R001', 'edge'))
+        self.assertEqual((diag['object_id'], diag['object_kind']), ('R007', 'edge'))
         self.assertEqual((diag['line'], diag['column']), (15, 1))
 
     def test_node_edge_collision_and_unknown_id(self):
-        text = self.abox.read_text(encoding='utf-8').replace('R001:', 'H01:')
+        text = self.abox.read_text(encoding='utf-8').replace('R007:', 'P01:')
         self.abox.write_text(text, encoding='utf-8')
-        expected = {'M01': ('node', 5, 1), 'R002': ('edge', 16, 1),
-                    'H01': (None, None, None), 'unknown': (None, None, None)}
+        expected = {'M01': ('node', 3, 1), 'R015': ('edge', 17, 1),
+                    'P01': (None, None, None), 'unknown': (None, None, None)}
         results = [(29, obj, 'CHECK_ID', 'warning') for obj in expected]
         with patch.object(v, 'evaluate', return_value=(True, results)):
             report = v.validate(self.model)

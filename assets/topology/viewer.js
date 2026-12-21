@@ -16,6 +16,13 @@
   const idKey = (file, id) => JSON.stringify([file, 'node', id]);
   const graphFor = tab => model[tab === 'type' ? 'tbox' : 'abox'];
   const nodeMaps = Object.fromEntries(['abox','tbox'].map(s => [s, new Map(model[s].nodes.map(n => [n.id, n]))]));
+  const spaces = new Map((model.abox.spaces || []).map(s => [s.id, s]));
+  const locations = new Map();
+  for (const node of model.abox.nodes) {
+    const id = vals(node,'space_id')[0];
+    if (spaces.has(id)) locations.set(node.id,id);
+  }
+  let showSpaces = true;
   const relationStyles = Object.assign(Object.create(null), {
     CONTAINS: {name:'物理组成',color:'#a6bcb5',dash:true},
     MECHANICAL: {name:'机械连接',color:'#8496a5'},
@@ -46,7 +53,42 @@
   };
   const typeColors = {Equipment:'#7b8c9f',Motor:'#8293a3',Pump:'#188b7c',Valve:'#4298c7',Actuator:'#529ea2',HydraulicCylinder:'#4298c7',Controller:'#9b78c2',Sensor:'#9b78c2',HydraulicHoist:'#688a90'};
   const xml = value => String(value).replace(/[<>&"']/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));
-  const nodeHeight=76;
+  const fontFamily='-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif';
+  const titleSize=15, lineHeight=19;
+  const context=document.createElement('canvas').getContext('2d');
+  const layouts=new WeakMap();
+  function textWidth(value,size){
+    if(context){
+      context.font=size+'px '+fontFamily;
+      return context.measureText(value).width;
+    }
+    return Array.from(value).reduce((w,c)=>w+size*(c.charCodeAt(0)>255?1:.58),0);
+  }
+  function nodeLayout(item,scope){
+    if(layouts.has(item))return layouts.get(item);
+    const device=scope==='abox', width=device?190:230, textX=device?52:62;
+    const available=width-textX-12, lines=[];
+    for(const paragraph of nodeTitle(item).split(/\r?\n/)){
+      let line='';
+      for(const char of paragraph){
+        if(line && textWidth(line+char,titleSize)>available){
+          lines.push(line);
+          line='';
+        }
+        line+=char;
+      }
+      lines.push(line);
+    }
+    const identifier=item.members?item.kind+'分组':String(item.id);
+    const idSize=10.5*Math.min(1,available/Math.max(1,textWidth(identifier,10.5)));
+    const height=76+Math.max(0,lines.length-2)*lineHeight;
+    const layout={width,textX,lines,identifier,idSize,height};
+    layouts.set(item,layout);
+    return layout;
+  }
+  function maxHeight(g,scope){
+    return g.nodes.reduce((h,n)=>Math.max(h,nodeLayout(n,scope).height),76);
+  }
   const badgeColors={
     assembly:['#ffffff','#08776a'],
     open:['#07695e','#e1f5ef','#54a798'],
@@ -70,24 +112,26 @@
       Object.keys(glyphs).find(k=>k!=='Equipment'&&typeFamily(k).has(type))||'Equipment';
     const color = typeColors[known];
     const path = glyphs[known];
-    const title = xml(nodeTitle(item)), identifier = xml(item.members?item.kind+'分组':item.id),width=scope==='abox'?190:230,iconX=scope==='abox'?10:14,iconSize=scope==='abox'?30:34,textX=scope==='abox'?52:62,textWidth=width-textX-12;
-    const text = (x,y,value,size,color) => {
-      const units=Array.from(value.replace(/&[^;]+;/g,'x')).reduce((sum,c)=>sum+(c.charCodeAt(0)>255?1:.58),0);
-      const fontSize=Math.min(size,textWidth/Math.max(1,units));
-      return `<text x="${x}" y="${y}" font-size="${fontSize}" fill="${color}">${value}</text>`;
-    };
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${nodeHeight}" viewBox="0 0 ${width} ${nodeHeight}"><g font-family="-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif"><rect x="${iconX}" y="${(nodeHeight-iconSize)/2}" width="${iconSize}" height="${iconSize}" rx="8" fill="${color}"/><g transform="translate(${iconX+(iconSize-24)/2} ${(nodeHeight-24)/2})" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></g>${text(textX,29,identifier,10.5,'#8295a3')}${text(textX,52,title,scope==='abox'?15:16,'#2b4658')}${badgeImage(width,badge,kind)}</g></svg>`;
+    const {width,textX,lines,identifier,idSize,height:nodeHeight}=nodeLayout(item,scope);
+    const iconX=scope==='abox'?10:14,iconSize=scope==='abox'?30:34;
+    const text=(y,value,size,ink)=>`<text x="${textX}" y="${y}" font-size="${size}" fill="${ink}">${xml(value)}</text>`;
+    const firstY=lines.length===1?52:48;
+    const title=lines.map((line,i)=>text(firstY+i*lineHeight,line,titleSize,'#2b4658')).join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${nodeHeight}" viewBox="0 0 ${width} ${nodeHeight}"><g font-family="${fontFamily}"><rect x="${iconX}" y="${(nodeHeight-iconSize)/2}" width="${iconSize}" height="${iconSize}" rx="8" fill="${color}"/><g transform="translate(${iconX+(iconSize-24)/2} ${(nodeHeight-24)/2})" fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></g>${text(29,identifier,idSize,'#8295a3')}${title}${badgeImage(width,badge,kind)}</g></svg>`;
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
+  // Index original edges, independent of canvas filters, folding and projections.
+  const incident = new Map(model.abox.nodes.map(n => [n.id, []]));
   const relationCounts = new Map();
   for (const edge of model.abox.edges) {
     const relation = edge.labels[0];
+    incident.get(edge.a).push(edge);
+    if (edge.a !== edge.b) incident.get(edge.b).push(edge);
     relationCounts.set(relation, (relationCounts.get(relation) || 0) + 1);
   }
   const relationTypes = Object.keys(relationStyles).filter(relation => relationCounts.has(relation));
   let activeRelations = new Set(relationTypes);
   const allRelations = () => activeRelations.size === relationTypes.length;
-  const compositionOnly = () => activeRelations.size === 1 && activeRelations.has('CONTAINS');
   let tab = 'equipment', cy = null, popupTrigger = null;
   let selected = {equipment:model.abox.nodes[0]?.key || null, type:model.tbox.nodes[0]?.key || null};
   const graphs = new Map(), collapsed = {equipment:new Set(),type:new Set()};
@@ -145,7 +189,8 @@
     for (const [group,title] of [['attributes','静态属性'],['variables','变量'],['operations','操作']]) {
       const declared = item.definition[group] || {};
       const entries = Object.entries(item.effective[group]);
-      entries.sort(([a],[b]) => Number(Object.hasOwn(declared,b)) - Number(Object.hasOwn(declared,a)));
+      const order = group === 'attributes' ? 1 : -1;
+      entries.sort(([a],[b]) => order * (Number(Object.hasOwn(declared,a)) - Number(Object.hasOwn(declared,b))));
       if (!entries.length) continue;
       const heading = make('h5','member-group',title);
       heading.append(make('span','',entries.length));
@@ -157,10 +202,93 @@
     }
   }
 
+  // Only explicit device labels count, without inherited types.
+  const devicesByType = new Map();
+  for (const device of model.abox.nodes) {
+    for (const label of new Set(device.labels)) {
+      if (!devicesByType.has(label)) devicesByType.set(label, []);
+      devicesByType.get(label).push(device);
+    }
+  }
+  function nodeBadge(target, kind, label) {
+    const badge = make('button','badge',label);
+    badge.type = 'button';
+    badge.title = (kind === 'type' ? '查看类型详情 · ' : '查看设备详情 · ') + name(target) + ' (' + target.id + ')';
+    badge.onclick = () => {
+      $('#search').value = '';
+      if (tab !== kind) switchTab(kind);
+      else search(false);
+      locateNode(target,kind);
+    };
+    return badge;
+  }
+  function relationGroup(title, count) {
+    const group = make('div','relation-group');
+    const heading = make('h5','member-group',title);
+    heading.append(make('span','',count));
+    group.append(heading);
+    $('#object-relations').hidden = false;
+    $('#relation-groups').append(group);
+    return group;
+  }
+
+  function showDeviceRelations(id) {
+    const edges = incident.get(id) || [];
+    const groups = [
+      ['物理组成', edges.filter(e => e.labels[0] === 'CONTAINS')],
+      ['专业连接', edges.filter(e => e.labels[0] !== 'CONTAINS')]
+    ];
+    for (const [title, records] of groups) {
+      if (!records.length) continue;
+      const group = relationGroup(title, records.length);
+      const peers = new Map();
+      const details = make('details','relation-details');
+      details.append(make('summary','','关系明细'));
+      for (const edge of records) {
+        const type = edge.labels[0], outgoing = edge.a === id;
+        const target = nodeMaps.abox.get(outgoing ? edge.b : edge.a);
+        const label = type === 'CONTAINS' ?
+          (outgoing ? '包含部件' : '所属总成') : relationStyles[type].name;
+        const arrow = !edge.directed ? '—' : outgoing ? '→' : '←';
+        if (!peers.has(target.id)) {
+          peers.set(target.id,nodeBadge(target,'equipment',name(target)));
+        }
+        const row = make('div','relation-row');
+        row.append(make('strong','',label+' '+arrow+' '+name(target)),
+          make('div','relation-path',type+' · '+edge.id),
+          make('div','relation-path',edge.a+(edge.directed ? ' → ' : ' — ')+edge.b));
+        for (const p of edge.properties) {
+          row.append(property(labels[p.key] || p.key,p.key,p.values.map(v=>v.value).join('、')));
+        }
+        details.append(row);
+      }
+      group.append(relatedBadges(peers.values()),details);
+    }
+    if (!edges.length) {
+      $('#object-relations').hidden = false;
+      $('#relation-groups').append(make('p','empty-list','暂无关联关系'));
+    }
+  }
+
+  function relatedBadges(badges) {
+    const list = make('div','badges related-devices');
+    for (const badge of badges) list.append(badge);
+    if (!list.childElementCount) list.append(make('span','empty-list','暂无直接关联的设备'));
+    return list;
+  }
+
+  function showRelatedDevices(typeId) {
+    const devices = devicesByType.get(typeId) || [];
+    const badges = devices.map(device => nodeBadge(device,'equipment',name(device)));
+    relationGroup('关联设备',devices.length).append(relatedBadges(badges));
+  }
+
   function resetDetails(title, caption, id, icon) {
     $('#detail-title').textContent = title; $('#object-name').textContent = caption;
     $('#object-id').textContent = id || ''; $('#object-icon').textContent = icon;
     $('#details').scrollTop = 0;
+    $('#object-relations').hidden = true;
+    $('#relation-groups').replaceChildren();
     $('#properties-title').hidden = false;
     $('#object-tools').hidden = true;
     $('#object-badges').replaceChildren(); $('#object-properties').replaceChildren();
@@ -169,7 +297,10 @@
     resetDetails(isEdge ? '关系详情' : scope === 'tbox' ? '类型详情' : '设备详情', name(item), item.id, isEdge ? '↔' : '◇');
     const device = scope === 'abox' && !isEdge;
     $('#properties-title').textContent = device ? '静态属性' : item.effective ? '类型定义' : '属性';
-    for (const label of item.labels) $('#object-badges').append(make('span','badge',label));
+    for (const label of item.labels) {
+      const target = device && nodeMaps.tbox.get(label);
+      $('#object-badges').append(target ? nodeBadge(target,'type',label) : make('span','badge',label));
+    }
     const properties = $('#object-properties');
     if (item.model_link) {
       const {path, href, available} = item.model_link;
@@ -197,17 +328,22 @@
     if (item.implicit !== undefined) properties.append(property('继承方式','extends',item.implicit ? '默认继承' : '显式继承'));
     function appendProperty(p) {
       const key = p.variable || p.key;
+      if (device && key === 'space_id' && !p.variable) {
+        const id = p.values[0].value;
+        properties.append(property('所在空间',key,name(spaces.get(id))+' · '+id));
+        return;
+      }
       const caption = device ? displayName(p,key) : labels[key] || key;
       const suffix = p.unit && !p.variable ? ' ' + p.unit : '';
       const row = property(caption,key,p.values.map(v => v.value + (v.type === 'number' ? suffix : '')).join('\n'));
       row.title = [p.description !== caption && p.description, p.variable && p.key].filter(Boolean).join('\n');
       properties.append(row);
     }
-    for (const p of item.properties) {
-      if (p.variable || (item.effective && p.key === 'name')) continue;
-      appendProperty(p);
-    }
+    const fields = item.properties.filter(p => !p.variable && !(item.effective && p.key === 'name'));
+    if (device) fields.sort((a,b) => Number(!!b.inherited) - Number(!!a.inherited));
+    fields.forEach(appendProperty);
     if (device&&!item.links) {
+      showDeviceRelations(item.id);
       if (!properties.childElementCount) properties.append(make('p','empty-list','无静态属性'));
       const bindings = item.properties.filter(p => p.variable);
       if (bindings.length) {
@@ -218,6 +354,7 @@
     if (item.effective) {
       $('#properties-title').hidden = !properties.childElementCount;
       showDefinitions(properties,item);
+      showRelatedDevices(item.id);
     }
     if (!properties.childElementCount) properties.append(make('p','empty-list','无记录属性'));
     selected[tab] = item.key;renderObjectTools(item);renderFocusMenu(item);
@@ -266,7 +403,6 @@
   function renderLists() {
     for (const kind of ['equipment','type']) {
       const container = $('#' + kind + '-list'); container.replaceChildren();
-      const scope = kind === 'type' ? 'tbox' : 'abox';
       for (const row of treeRows(kind)) {
         const node = row.node, b = make('button','list-row'); b.type = 'button';
         b.style.setProperty('--depth',Math.min(row.depth,12)); b.dataset.kind = kind; b.dataset.key = node.key;
@@ -283,20 +419,25 @@
           b.addEventListener('keydown', e => {if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {e.preventDefault();const close=e.key==='ArrowLeft';if(close)collapsed[kind].add(node.id);else collapsed[kind].delete(node.id);renderLists();}});
         }
         b.append(make('span','row-name',nodeTitle(node)),make('span','identifier',node.id));
-        b.onclick = () => {if(cy?.getElementById(node.key).hasClass('filtered')){
-          folded[kind].clear();
-          if(kind==='equipment'){
-            const changedScope = !allRelations() || focusId !== null || grouping.size;
-            resetGroups();assemblyBaseline=null;activeRelations=new Set(relationTypes);focusId=null;previousFolds=null;
-            if(changedScope)toast('已显示全部关系并退出局部查看，以定位所选设备');
-          }
-          filterGraph();search();
-        }
-        showObject(node,scope); if(cy){cy.animate({center:{eles:cy.getElementById(node.key)},duration:180});}closeDrawers();};
+        b.onclick = () => locateNode(node,kind);
         container.append(b);
       }
       if (!container.children.length) container.append(make('p','empty-list',model.graph_available ? '无记录' : '模型结构不可用'));
     }
+  }
+  function locateNode(node,kind) {
+    if(cy?.getElementById(node.key).hasClass('filtered')){
+      folded[kind].clear();
+      if(kind==='equipment'){
+        const changedScope = !allRelations() || focusId !== null || grouping.size;
+        resetGroups();assemblyBaseline=null;activeRelations=new Set(relationTypes);focusId=null;previousFolds=null;
+        if(changedScope)toast('已显示全部关系并退出局部查看，以定位所选设备');
+      }
+      filterGraph();search();
+    }
+    showObject(node,kind==='type'?'tbox':'abox');
+    if(cy)cy.animate({center:{eles:cy.getElementById(node.key)},duration:180});
+    closeDrawers();
   }
   function exprView(expr) {
     const box = make('div','rule-expression');
@@ -422,6 +563,7 @@
   // Place each parent midway between its outer children. Use longest path
   // ranks for multiple inheritance, keeping every original cross-link.
   function typePositions(g){
+    const nodeHeight=maxHeight(g,'tbox');
     const ids=g.nodes.map(n=>n.id), degree=new Map(ids.map(id=>[id,0]));
     const kids=new Map(ids.map(id=>[id,[]])), rank=new Map(ids.map(id=>[id,0]));
     for(const {a,b} of g.edges){kids.get(b).push(a);degree.set(a,degree.get(a)+1);}
@@ -451,58 +593,106 @@
     return pos;
   }
 
-  // Separate connected components, then rank by distance from supply,
-  // controller, assembly or pipe. Ranks never imply flow direction.
-  const layerGap=148;
-  function equipmentPositions(g){
-    const order=new Map(g.nodes.map((n,i)=>[n.id,i]));
-    const adj=new Map(g.nodes.map(n=>[n.id,new Set()]));
-    for(const {a,b} of g.edges){adj.get(a).add(b);adj.get(b).add(a);}
-    const pos=new Map(), seen=new Set(), singles=[], blocks=[];
-    for(const id of adj.keys()){
-      if(seen.has(id))continue;
-      const group=[id];seen.add(id);
-      for(const p of group)for(const c of adj.get(p))if(!seen.has(c)){seen.add(c);group.push(c);}
-      if(group.length===1){singles.push(id);continue;}
-      const hasType=(key,type)=>nodeMaps.abox.get(key)?.labels.some(t=>typeFamily(type).has(t));
-      const roots=group.filter(k=>trees.equipment.roots.includes(k)&&trees.equipment.children.get(k).length);
-      const controls=group.filter(k=>hasType(k,'PowerSupply')||hasType(k,'Controller'));
-      const pipes=group.filter(k=>hasType(k,'Pipe')).sort((a,b)=>order.get(a)-order.get(b));
-      const start=focusId!==null?[focusId]:compositionOnly()?roots:
-        roots.length===1&&trees.equipment.children.get(roots[0]).length===group.length-1?roots:
-        controls.length?controls:pipes.slice(0,1);
-      if(!start.length||start.length===group.length)start.splice(0,start.length,group[0]);
-      const rows=[start], used=new Set(start);
-      for(const row of rows){
-        const next=[];
-        for(const p of row)for(const c of adj.get(p))if(!used.has(c)){used.add(c);next.push(c);}
-        if(next.length)rows.push(next);
+  function supplyNode(node){
+    return node.labels.some(label=>typeFamily('PowerSupply').has(label)||typeFamily('Controller').has(label));
+  }
+  function equipmentPositions(g,layerGap,degree,entries=new Set()){
+    const priority=node=>{
+      if(node.id===focusId)return 3;
+      const has=type=>node.labels.some(label=>typeFamily(type).has(label));
+      return entries.has(node.id)||supplyNode(node)?2:has('Pipe')?1:0;
+    };
+    const isa=type=>node=>node.labels.some(label=>typeFamily(type).has(label));
+    return EquipmentLayout.positions(g,{priority,layerGap,degree,nodeHeight:maxHeight(g,'abox'),
+      isMotor:isa('Motor'),isPump:isa('Pump')});
+  }
+  const mobileLayout = window.matchMedia('(max-width: 760px)');
+  // Layout each space independently. Keep cross-space edges for the final routing pass.
+  function spatialLayout(g,layerGap,degree) {
+    const buckets = new Map(), owner = new Map();
+    for (const node of g.nodes) {
+      const members = node.members || [node];
+      const ids = new Set(members.map(m => locations.get(m.id)));
+      const space = ids.size === 1 ? spaces.get(ids.values().next().value) : undefined;
+      if (!buckets.has(space)) buckets.set(space, {nodes:[], edges:[]});
+      const bucket = buckets.get(space);
+      bucket.nodes.push(node);
+      owner.set(node.id, bucket);
+    }
+    for (const edge of g.edges) {
+      const bucket = owner.get(edge.a);
+      if (bucket === owner.get(edge.b)) bucket.edges.push(edge);
+    }
+    const positions = new Map(), frames = [];
+    const limit = Math.max(mobileLayout.matches?840:1120, Math.ceil(Math.sqrt(g.nodes.length))*280);
+    // With several spaces, grow rows outwards from the supply area. Order
+    // neighbouring areas by the horizontal positions of their incoming links.
+    if(buckets.size>=3&&g.edges.some(e=>owner.get(e.a)!==owner.get(e.b))){
+      const pending=[...buckets.values()];
+      for(const [space,bucket] of buckets){
+        bucket.space=space;
+        bucket.cross=[];
       }
-      blocks.push(rows);
-    }
-    // Pack small independent branches side by side and reserve the last rows for isolates.
-    const width=rows=>Math.max(...rows.map(r=>r.length));
-    const columns=Math.max(4,Math.ceil(Math.sqrt(g.nodes.length)),...blocks.map(width));
-    let y=0,band=[],span=0;
-    function flush(){
-      let x=-span/2,height=0;
-      for(const rows of band){
-        const w=width(rows);
-        rows.forEach((row,i)=>row.forEach((id,j)=>pos.set(id,{x:240*(x+(w-row.length+1)/2+j),y:y+i*layerGap})));
-        height=Math.max(height,rows.length);x+=w+0.4;
+      for(const {a,b} of g.edges)if(owner.get(a)!==owner.get(b)){
+        owner.get(a).cross.push({local:a,remote:b});
+        owner.get(b).cross.push({local:b,remote:a});
       }
-      y+=height*layerGap+40;span=0;band=[];
+      let y=0;
+      while(pending.length){
+        let row=pending.filter(b=>b.cross.some(e=>positions.has(e.remote)));
+        if(!row.length){
+          const score=b=>(b.nodes.some(supplyNode)?g.edges.length+1:0)+b.cross.length;
+          row=[pending.reduce((a,b)=>score(a)>=score(b)?a:b)];
+        }
+        const blocks=row.map(b=>{
+          pending.splice(pending.indexOf(b),1);
+          const links=b.cross.filter(e=>positions.has(e.remote));
+          const local=equipmentPositions(b,layerGap,degree,new Set(links.map(e=>e.local)));
+          const target=links.reduce((sum,e)=>sum+positions.get(e.remote).x,0)/(links.length||1);
+          const xs=[...local.values()].map(p=>p.x);
+          const left=Math.min(...xs);
+          if(b.space)frames.push({space:b.space,nodes:b.nodes});
+          return {local,target,left,width:Math.max(...xs)-left+340};
+        }).sort((a,b)=>a.target-b.target);
+        let x=-blocks.reduce((sum,b)=>sum+b.width,0)/2, height=0;
+        for(const block of blocks){
+          for(const [id,p] of block.local){
+            positions.set(id,{...p,x:x+170+p.x-block.left,y:y+p.y});
+            height=Math.max(height,p.y);
+          }
+          x+=block.width;
+        }
+        y+=height+layerGap+92;
+      }
+      return {positions,frames};
     }
-    for(const rows of blocks){
-      if(span&&span+0.4+width(rows)>columns)flush();
-      span+=width(rows)+(span?0.4:0);band.push(rows);
+    let x=0, y=0, rowHeight=0;
+    for (const [space, bucket] of buckets) {
+      const local = equipmentPositions(bucket,layerGap,degree);
+      const xs = [...local.values()].map(p=>p.x);
+      const left = Math.min(...xs), width = Math.max(...xs)-left+280;
+      const height = Math.max(...[...local.values()].map(p=>p.y))+maxHeight(bucket,'abox')+128;
+      if (x && x+width>limit) {y+=rowHeight; x=0; rowHeight=0;}
+      for (const [id,p] of local) positions.set(id,{...p,x:x+p.x-left,y:y+p.y});
+      if (space) frames.push({space, nodes:bucket.nodes});
+      x+=width;
+      rowHeight=Math.max(rowHeight,height);
     }
-    if(band.length)flush();
-    for(let i=0;i<singles.length;i+=columns){
-      const row=singles.slice(i,i+columns);
-      row.forEach((id,j)=>pos.set(id,{x:(j-(row.length-1)/2)*240,y}));y+=104;
+    return {positions,frames};
+  }
+  function clearFrames() {
+    // Detach children first: removing a Cytoscape parent also removes its children.
+    const frames = cy.nodes('.space');
+    if (!frames.length) return;
+    frames.children().move({parent:null});
+    frames.remove();
+  }
+  function drawFrames(frames) {
+    for (const {space,nodes} of frames) {
+      cy.add({classes:'space', selectable:false, grabbable:false,
+        data:{id:space.key, record:space, caption:name(space)}});
+      cy.collection(nodes.map(n=>cy.getElementById(n.key)[0])).move({parent:space.key});
     }
-    return pos;
   }
   function elements(scope) {
     const g=model[scope];
@@ -510,7 +700,8 @@
   }
   const edgeColor=e=>relationStyles[e.data('relation')]?.color || '#8296a3';
   const styles=[
-    {selector:'node',style:{shape:'round-rectangle',width:e=>e.data('scope')==='abox'?190:230,height:nodeHeight,'background-color':'#fff','border-color':'#dce4eb','border-width':1.2,'background-image':'data(image)','background-fit':'contain','background-width':'100%','background-height':'100%','background-image-containment':'inside','overlay-opacity':0}},
+    {selector:'node.space',style:{shape:'round-rectangle',padding:27,'background-color':'#d6eee9','background-opacity':0.13,'border-style':'dashed','border-width':1.5,'border-color':'#89b5af',label:'data(caption)',color:'#216761','font-size':15,'font-weight':600,'text-margin-y':-7,'text-wrap':'ellipsis','text-max-width':228,'text-background-color':'#f9fbfc','text-background-opacity':1,'text-background-padding':3,events:'no'}},
+    {selector:'node[scope]',style:{shape:'round-rectangle',width:e=>e.data('scope')==='abox'?190:230,height:e=>nodeLayout(e.data('record'),e.data('scope')).height,'background-color':'#fff','border-color':'#dce4eb','border-width':1.2,'background-image':'data(image)','background-fit':'contain','background-width':'100%','background-height':'100%','background-image-containment':'inside','overlay-opacity':0}},
     {selector:'edge',style:{'curve-style':'bezier','control-point-step-size':66,width:2,'line-color':edgeColor,'target-arrow-color':edgeColor,'target-arrow-shape':e=>e.data('record').directed?'triangle':'none','arrow-scale':0.8,'line-style':e=>relationStyles[e.data('relation')]?.dash?'dashed':'solid',label:'data(caption)','font-size':11,color:edgeColor,'text-background-color':'#f9fbfc','text-background-opacity':0.95,'text-background-padding':4,'text-background-shape':'round-rectangle','source-label':'data(portA)','target-label':'data(portB)','source-text-offset':20,'target-text-offset':20,'source-text-margin-x':e=>e.data('routePortX')||0,'target-text-margin-x':e=>e.data('routePortX')||0,'source-text-margin-y':e=>e.data('routePortY')??13,'target-text-margin-y':e=>e.data('routePortY')??13,'text-margin-x':e=>e.data('routeLabelX')||0,'text-margin-y':e=>e.data('routeLabelY')??-8,'overlay-opacity':0}},
     {selector:'edge[relation="IS_A"]',style:{'curve-style':'round-taxi','taxi-direction':'horizontal','taxi-turn':'50%','taxi-radius':12,'taxi-turn-min-distance':18}},
     {selector:'edge.route-directed',style:{'curve-style':e=>e.data('routeDirectedStyle')||'round-taxi','source-endpoint':'outside-to-node','target-endpoint':'outside-to-node','taxi-direction':'vertical','taxi-radius':12}},
@@ -528,9 +719,9 @@
   ];
   function routeEquipment(graph) {
     if(graph.data('view')!=='equipment')return;
-    const nodes=graph.nodes().not('.filtered').map(n=>({id:n.id(),...n.position(),width:n.outerWidth(),height:n.outerHeight()}));
-    const edges=graph.edges().not('.filtered').map(e=>({id:e.id(),source:e.source().id(),target:e.target().id(),directed:e.data('record').directed}));
-    const routes=EquipmentRouting.routeEdges(nodes,edges,layerGap);
+    const nodes=graph.nodes().not('.filtered,.space').map(n=>({id:n.id(),...n.position(),width:n.outerWidth(),height:n.outerHeight()}));
+    const edges=graph.edges().not('.filtered').map(e=>({id:e.id(),source:e.source().id(),target:e.target().id(),localSensor:e.source().data('sensorHost')===e.target().data('record').id,directed:e.data('record').directed}));
+    const routes=EquipmentRouting.routeEdges(nodes,edges,graph.data('layerGap'));
     graph.batch(()=>{graph.edges().not('.filtered').forEach(e=>{const route=routes.get(e.id());e.data({routeDirectedStyle:route.directedStyle||'round-taxi',routeWeights:route.weights||[0.5],routeDistances:route.distances||[0],routeCurveDistance:route.curveDistance||66,routeLoopDirection:route.loopDirection||30,routeSourceEndpoint:route.sourceEndpoint||'outside-to-node',routeTargetEndpoint:route.targetEndpoint||'outside-to-node',routeLabelX:route.labelX||0,routeLabelY:route.labelY??-8,routePortX:route.portX||0,routePortY:route.portY??13});e.removeClass('route-straight route-orthogonal route-arc route-curve route-directed').addClass('route-'+route.kind);});});
   }
   function mountGraph() {
@@ -543,7 +734,7 @@
       cy=cytoscape({container:$('#cy'),elements:elements(scope),style:styles,layout:{name:'preset'},minZoom:0.06,maxZoom:2.5,boxSelectionEnabled:false});
       cy.data('view',tab);graphs.set(tab,cy);
       const graph=cy;let routingFrame=null;
-      graph.on('position','node',()=>{if(routingFrame!==null)return;routingFrame=requestAnimationFrame(()=>{routingFrame=null;if(!graph.destroyed())routeEquipment(graph);});});
+      graph.on('position','node[scope]',()=>{if(routingFrame!==null)return;routingFrame=requestAnimationFrame(()=>{routingFrame=null;if(!graph.destroyed())routeEquipment(graph);});});
       graph.on('layoutstop',()=>routeEquipment(graph));
       cy.on('dbltap','node',event=>{
         const id=event.target.data('record').id;
@@ -607,6 +798,8 @@
 
   function renderViewTools() {
     const equipment = model.graph_available && tab === 'equipment';
+    $('#toggle-spaces').hidden = !equipment || !locations.size;
+    $('#toggle-spaces').textContent = showSpaces ? '隐藏空间分组' : '显示空间分组';
     $('#equipment-tools').hidden = !equipment;
     $('#type-tools').hidden = !model.graph_available || tab !== 'type';
     $('#reset-tools').hidden = !equipment;
@@ -675,12 +868,11 @@
     }
     if (item?.members) {
       action('expand-group', '展开本组', () => {closeDrawers();expandGroup(item);});
-    } else if (item && item.a === undefined) {
-      const types = tab === 'type';
+    } else if (tab === 'equipment' && item && item.a === undefined) {
       const id = item.id;
-      if (trees[tab].children.get(id)?.length && (types || activeRelations.has('CONTAINS'))) {
+      if (trees[tab].children.get(id)?.length && activeRelations.has('CONTAINS')) {
         const closed = folded[tab].has(id);
-        action('branch', (closed ? '展开' : '收起') + (types ? '子类' : '部件'), () => {
+        action('branch', closed ? '展开部件' : '收起部件', () => {
           if (closed) folded[tab].delete(id); else folded[tab].add(id);
           updateGraph();
         });
@@ -708,12 +900,24 @@
   }
   function filterGraph(){
     if(!cy)return;
-    const g=tab==='equipment'?projectGroups(visibleGraph()):visibleGraph(), pos=tab==='type'?typePositions(g):equipmentPositions(g);
+    clearFrames();
+    const g=tab==='equipment'?projectGroups(visibleGraph()):visibleGraph();
+    const degree=new Map();
+    for(const {a,b} of g.edges)for(const id of [a,b])degree.set(id,(degree.get(id)||0)+1);
+    // Side-mounted sensors have their own clearance and need no vertical lanes.
+    const lanes=new Map(degree);
+    for(const e of g.edges)if(e.directed&&e.labels?.[0]==='DETECTION'&&degree.get(e.a)===1)
+      lanes.set(e.b,lanes.get(e.b)-1);
+    const layerGap=tab==='equipment'?maxHeight(g,'abox')+Math.min(150,80+6*Math.max(0,...lanes.values())):0;
+    cy.data('layerGap',layerGap);
+    const spatial = tab==='equipment' && showSpaces && locations.size ? spatialLayout(g,layerGap,degree) : null;
+    const pos = spatial?.positions || (tab==='type'?typePositions(g):equipmentPositions(g,layerGap,degree));
     const keys=new Set([...g.nodes,...g.edges].map(r=>r.key));
     cy.batch(()=>{
       cy.elements().forEach(e=>e.toggleClass('filtered',!keys.has(e.id())));
       cy.nodes().not('.filtered').forEach(n=>{
         const id=n.data('record').id;
+        n.data('sensorHost',pos.get(id).host??null);
         n.position('x',pos.get(id).x);n.position('y',pos.get(id).y);
         const record=n.data('record');
         const count=trees[tab].children.get(id)?.length||0;
@@ -739,6 +943,7 @@
       cy.edges().toggleClass('compact',g.edges.length>8);
     });
     const scope=tab==='type'?'tbox':'abox';
+    if (spatial) drawFrames(spatial.frames);
     const projected=g.nodes.find(n=>n.members?.some(m=>m.key===selected[tab])||(n.members&&n.key===selected[tab]));
     if(projected)showObject(projected,scope);
     else if(!keys.has(selected[tab])&&g.nodes.length)showObject(g.nodes.find(n=>tab==='equipment'&&n.id===focusId)||g.nodes[0],scope);
@@ -808,7 +1013,7 @@
     cy.elements().removeClass('search-match search-dim');all('.list-row').forEach(b=>b.classList.remove('search-hit'));
     if(!q){message.hidden=true;return;}
     const hit=e=>{const r=e.data('record');return [r.id,name(r),r.labels.join(' ')].some(v=>String(v||'').toLowerCase().includes(q));};
-    const matches=cy.elements().not('.filtered').filter(hit);
+    const matches=cy.elements().not('.filtered,.space').filter(hit);
     const hidden=cy.elements('.filtered').filter(hit).length;
     message.hidden=false;message.textContent=`当前视图找到 ${matches.length} 个对象`;
     if (hidden) {
@@ -837,7 +1042,7 @@
   }
   function validationDialog() {
     const pane=$('#validation-content');pane.replaceChildren();
-    const report=model.validation;pane.append(make('p','dialog-note',`总体状态：${report.status}`));
+    const report=model.validation;pane.append(make('p','dialog-note',`模型版本：${versionLabel} · 技能版本：${report.skill_version||"未知"} · 总体状态：${report.status}`));
     const stages={structure:'结构',mapping:'映射',public_rules:'公共规则',domain_rules:'领域规则'};
     const states={completed:'已完成',not_run:'未运行',not_supported:'不支持',not_applicable:'不适用',failed:'失败'};
     for(const [key,value]of Object.entries(report.checks))pane.append(make('p','dialog-note',`${stages[key]||key}：${states[value]||value}`));
@@ -869,16 +1074,19 @@
     const button=$('#export-png');button.disabled=true;
     try {
       // Ensure node SVG icons have loaded before the canvas export.
-      await Promise.all(cy.nodes().map(n=>new Promise(resolve=>{const im=new Image();im.onload=resolve;im.onerror=resolve;im.src=n.data('image');})));
+      await Promise.all(cy.nodes('[scope]').map(n=>new Promise(resolve=>{const im=new Image();im.onload=resolve;im.onerror=resolve;im.src=n.data('image');})));
       await new Promise(requestAnimationFrame);
       const image=await cy.png({output:'blob-promise',bg:'#f9fbfc',scale:2,full:false});
       const blob=await withLegend(image);
-      const url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download=(model.model.name+'-'+(tab==='type'?'类型视图':'设备视图')).replace(/[\\/:*?"<>|]/g,'_')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      const url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download=(model.model.name+'-'+versionLabel+'-'+(tab==='type'?'类型视图':'设备视图')).replace(/[\\/:*?"<>|]/g,'_')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch(e){toast('PNG 导出失败：'+e.message);}finally{button.disabled=tab==='rules'||!model.graph_available;}
   }
-  $('#model-name').textContent=model.model.name;document.title=model.model.name+' · 设备本体模型';
+  const versionLabel=model.validation.model_version?'v'+model.validation.model_version:'未标版本';
+  $('#model-version').textContent=versionLabel;
+  $('#model-name').textContent=model.model.name;
+  document.title=model.model.name+' '+versionLabel+' · 设备本体模型';
   $('#model-files').textContent=model.model.directory+' / '+model.model.files.map(f=>f.name).join(' + ');
-  const status={passed:'已支持检查通过',failed:'校验失败',incomplete:'校验未完成'};
+  const status={passed:'校验通过',failed:'校验失败',incomplete:'校验未完成'};
   $('#validation-status').textContent='◷ '+status[model.validation.status];$('#validation-status').classList.add(model.validation.status);
   $('#validation-status').onclick=validationDialog;$('#close-validation').onclick=()=>$('#validation-dialog').close();
   for(const [key,value]of Object.entries(model.counts))$('#total-'+key).textContent=value===null?'—':value;
@@ -895,6 +1103,7 @@
     if(e.key==='Tab'&&drawer){const focusable=Array.from(drawer.querySelectorAll('button:not([disabled]),input:not([disabled])'));const first=focusable[0],last=focusable[focusable.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}
   });
   $('#fit-small').onclick=fit;
+  $('#toggle-spaces').onclick=()=>{closePopup(true);showSpaces=!showSpaces;updateGraph();};
   $('#relayout').onclick=()=>{closePopup(true);updateGraph();};
   $('#zoom-in').onclick=()=>{if(cy)cy.zoom({level:Math.min(cy.maxZoom(),cy.zoom()*1.2),renderedPosition:{x:cy.width()/2,y:cy.height()/2}});};
   $('#zoom-out').onclick=()=>{if(cy)cy.zoom({level:Math.max(cy.minZoom(),cy.zoom()/1.2),renderedPosition:{x:cy.width()/2,y:cy.height()/2}});};
@@ -932,6 +1141,7 @@
   function restoreDefaultView() {
     closePopup(true);
     activeRelations = new Set(relationTypes);
+    showSpaces = true;
     folded.equipment = defaultFolds();
     assemblyBaseline = null;
     resetGroups();
@@ -954,8 +1164,14 @@
     closePopup(true);
     updateGraph();
   };
-  let lastWidth=innerWidth;
-  new ResizeObserver(()=>{if(cy&&tab!=='rules'){cy.resize();if(Math.abs(lastWidth-innerWidth)>120){lastWidth=innerWidth;fit();}}}).observe($('#graph-panel'));
+  mobileLayout.addEventListener('change',()=>{
+    if(cy&&tab==='equipment'&&showSpaces&&locations.size)updateGraph();
+  });
+  new ResizeObserver(()=>{
+    if(!cy||tab==='rules')return;
+    cy.resize();
+    fit();
+  }).observe($('#graph-panel'));
   window.addEventListener('resize',()=>{closeDrawers();closePopup();});
   renderRules();
   if(!model.graph_available){document.body.classList.add('graph-unavailable');$('#cy').hidden=true;$('#graph-empty').hidden=false;$('#graph-empty').textContent='模型文件缺失、无法解析或存在结构错误，未构造部分拓扑。请点击模型名称旁的校验状态查看诊断。';$('#graph-hint').hidden=true;$('#legend').hidden=true;$('.graph-tools').hidden=true;}

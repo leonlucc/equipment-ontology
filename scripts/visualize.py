@@ -103,6 +103,9 @@ def build_data(model, inputs, report, output_dir=None):
     graphs = {name: {'nodes': [], 'edges': []} for name in ('abox', 'tbox')}
     if safe:
         graphs['abox'] = graph(inputs['abox.pg'].decode('utf-8'), 'abox.pg')
+        abox = graphs['abox']
+        abox['spaces'] = [n for n in abox['nodes'] if n['labels'] == ['Space']]
+        abox['nodes'] = [n for n in abox['nodes'] if n['labels'] != ['Space']]
         text = inputs['tbox.yaml'].decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
         schema = validator.types_model.Model(text, validator.number, validator.NUM)
         graphs['tbox'] = type_graph(schema, text)
@@ -119,6 +122,9 @@ def build_data(model, inputs, report, output_dir=None):
             for label in item['labels']:
                 if label in links:
                     item['model_link'] = links[label]
+            # Equipment is a mandatory label, not a second concrete type.
+            concrete = set(item['labels']) - {'Equipment'} or {'Equipment'}
+            own = {key for label in concrete for key in schema.types[label].get('attributes', {})}
             for prop in item['properties']:
                 key = prop['key']
                 if key.startswith('binding_'):
@@ -126,6 +132,8 @@ def build_data(model, inputs, report, output_dir=None):
                     field = fields['variables'].get(key[8:], {})
                 else:
                     field = fields['attributes'].get(key, {})
+                    if key in fields['attributes'] and key not in own:
+                        prop['inherited'] = True
                 prop['unit'] = field.get('unit')
                 for key in ('name', 'description'):
                     if key in field:
@@ -142,7 +150,7 @@ def build_data(model, inputs, report, output_dir=None):
     incoming = {e['b'] for e in graphs['abox']['edges'] if e['labels'] == ['CONTAINS']}
     roots = [n for n in graphs['abox']['nodes'] if n['id'] not in incoming]
     title_values = property_values(roots[0], 'name') if len(roots) == 1 else []
-    title = title_values[0] if title_values else model.name
+    title = (schema.name if safe else None) or (title_values[0] if title_values else model.name)
     review_notes = []
     for name in INPUTS:
         if inputs[name] is not None:
@@ -173,7 +181,7 @@ def render(data):
     replacements = {'STYLE': (ASSETS / 'viewer.css').read_text(encoding='utf-8'),
                     'DATA': script_json(data), 'VENDOR': vendor.decode('utf-8'),
                     'APP': '\n'.join((ASSETS / file).read_text(encoding='utf-8')
-                                     for file in ('routing.js', 'aggregate.js', 'viewer.js'))}
+                                     for file in ('layout.js', 'routing.js', 'aggregate.js', 'viewer.js'))}
     # One pass: input strings containing a template marker must remain literal model data.
     import re
     return re.sub(r'@@(STYLE|DATA|VENDOR|APP)@@', lambda m: replacements[m[1]], template)

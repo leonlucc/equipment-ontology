@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 from scripts import validate as v
 
-TBOX = '''types:
+TBOX = '''version: "0.1.0"
+types:
   Equipment:
     name: 设备
     attributes:
@@ -75,6 +76,56 @@ class ValidatorTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.write(abox=abox)
                 self.assertIn(reason, [d['reason_code'] for d in self.report()['diagnostics']])
+
+    def test_space_constraints(self):
+        base = 'A :Equipment\nB :Equipment\nS :Space name:"泵站"\n'
+        for extra, code in [
+            ('X :Space', 'INVALID_SPACE'),
+            ('X :Space name:"  "', 'INVALID_SPACE'),
+            ('X :Space :Equipment name:"X"', 'INVALID_SPACE'),
+            ('X :Space name:"X" binding_x:"p"', 'INVALID_SPACE'),
+            ('R: A -> S :LOCATED_IN', 'INVALID_ABOX_DECLARATION'),
+            ('R: A -> B :LOCATED_IN', 'INVALID_ABOX_DECLARATION'),
+            ('X :Equipment space_id:"B"', 'INVALID_SPACE_REFERENCE'),
+            ('X :Equipment space_id:"missing"', 'INVALID_SPACE_REFERENCE'),
+            ('X :Equipment space_id:""', 'INVALID_SPACE_REFERENCE'),
+            ('X :Equipment space_id:"S","S"', 'INVALID_SPACE_REFERENCE'),
+            ('X :Equipment space_id:42', 'INVALID_SPACE_REFERENCE'),
+            ('R: A -> S :CONTAINS', 'INVALID_SPACE_ENDPOINT'),
+            ('R: S -- B :FLUID', 'INVALID_SPACE_ENDPOINT'),
+        ]:
+            with self.subTest(extra=extra):
+                self.write(abox=base + extra + '\n')
+                self.assertEqual(self.diagnostic(self.report(), 'EO-010')['reason_code'], code)
+
+    def test_reserved_space_reference(self):
+        self.write(tbox=TBOX.replace('text:', 'space_id:'))
+        self.diagnostic(self.report(), 'EO-022')
+        self.write(abox='A :Equipment space_id:"S" space_id:"S"\nS :Space name:"Room"\n')
+        self.diagnostic(self.report(), 'EO-009')
+        self.write(abox='A :Equipment\nB :Equipment\nR: A -- B :FLUID space_id:"S"\n')
+        self.assertEqual(self.diagnostic(self.report(), 'EO-025')['reason_code'], 'RESERVED_EDGE_KEY')
+
+    def test_no_public_location_output(self):
+        (self.root / 'tbox.dl').write_text('.output located_in\n')
+        self.diagnostic(self.report(), 'EO-028')
+
+    @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
+    def test_membership_does_not_connect_equipment(self):
+        self.write(tbox=TBOX+'  Pump: {name: 泵, model_ref: ../pump}\n',
+                   abox='A :Equipment :Pump space_id:"S"\nB :Equipment space_id:"S"\nS :Space name:"泵站"\n')
+        (self.root / 'tbox.dl').write_text(
+            '.decl places(e:symbol,s:symbol)\n'
+            'places(E,S) :- equipment_property_string(E,"space_id",S), space(S,_).\n'
+            '.output places\n.output connection\n.output part_of\n.output instance_of\n')
+        report = v.validate(self.root)
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertEqual([d['id'] for d in report['diagnostics']], ['EO-030', 'EO-030'])
+        results = report['derived']
+        self.assertEqual(sorted(results['places']), [['A', 'S'], ['B', 'S']])
+        self.assertEqual(results['connection'], [])
+        self.assertEqual(results['part_of'], [])
+        self.assertEqual(sorted(results['instance_of']), [['A', 'Equipment'], ['A', 'Pump'], ['B', 'Equipment']])
 
     def test_numeric_boundaries(self):
         for raw, reason in [('9007199254740993', 'INTEGER_PRECISION_LOSS'),
@@ -248,9 +299,18 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.assertIsNone(report['skill_version'])
         self.assertEqual(self.diagnostic(report, 'EO-027')['file'], str(skill))
 
-    def test_model_version_is_rejected(self):
-        self.write(tbox=TBOX + 'version: "0.5.0"\n')
-        self.diagnostic(self.report(), 'EO-022')
+    def test_model_version(self):
+        self.assertEqual(self.report()['model_version'], '0.1.0')
+        legacy = TBOX.split('\n', 1)[1]
+        self.write(tbox=legacy)
+        report = self.engine_report()
+        self.assertEqual(report['status'], 'passed')
+        self.assertIsNone(report['model_version'])
+        self.assertEqual(self.diagnostic(report, 'EO-033')['severity'], 'warning')
+        for invalid in ('1.0', '"01.0.0"', '"v1.2.3"', '"1.2.3\\n"'):
+            with self.subTest(version=invalid):
+                self.write(tbox=legacy + f'version: {invalid}\n')
+                self.diagnostic(self.report(), 'EO-022')
 
     @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
     def test_real_souffle_public_rules(self):

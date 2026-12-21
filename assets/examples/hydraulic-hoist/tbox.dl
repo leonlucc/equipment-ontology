@@ -1,9 +1,7 @@
-// 本示例的交付范围要求每台液压启闭机至少包含一个液压缸，允许间接组成。
-.decl hoist_with_cylinder(hoist:symbol)
-hoist_with_cylinder(H) :-
-    instance_of(H,"HydraulicHoist"), part_of(C,H), instance_of(C,"HydraulicCylinder").
+// 本模型至少应有一台液压缸，不要求设置整机节点。
+.decl has_cylinder()
+has_cylinder() :- instance_of(_,"HydraulicCylinder").
 
-violation("HOIST_MISSING_CYLINDER",H) :-
-    instance_of(H,"HydraulicHoist"), !hoist_with_cylinder(H).
+violation("HOIST_MISSING_CYLINDER","hydraulic-hoist") :- !has_cylinder().
 
 .output instance_of

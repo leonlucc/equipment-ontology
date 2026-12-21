@@ -1,4 +1,5 @@
 // 基础谓词
+.decl space(space_id:symbol, name:symbol)
 .decl equipment(equipment_id:symbol)
 .decl equipment_type(type_id:symbol)
 .decl is_a(child_type:symbol, parent_type:symbol)

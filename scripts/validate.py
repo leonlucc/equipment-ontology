@@ -54,6 +54,7 @@ CATALOG = [
     ('ISOLATED_EQUIPMENT', 'Equipment has no relationship with another equipment node.'),
     ('DISCONNECTED_COMPONENT', 'Equipment component is disconnected from the rest of the ABox.'),
     ('INVALID_MODEL_REFERENCE', 'Invalid use of an external model type.'),
+    ('MISSING_MODEL_VERSION', 'Model version is not specified.'),
 ]
 NUM = re.compile(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z')
 
@@ -290,7 +291,7 @@ def emit(diags, n, reason, path=None, text='', pos=None, obj=None, reason_code=N
     line = text.count('\n', 0, pos) + 1 if pos is not None else None
     column = pos - text.rfind('\n', 0, pos) if pos is not None else None
     diags.append(dict(id=f'EO-{n:03d}', code=code, message=message,
-                      severity='warning' if n in (17, 30, 31) else 'error', reason=reason,
+                      severity='warning' if n in (17, 30, 31, 33) else 'error', reason=reason,
                       reason_code=reason_code, file=str(path) if path else None,
                       line=line, column=column, object_id=obj,
                       constraint_id=code if 12 <= n <= 17 else None))
@@ -344,13 +345,22 @@ def inspect_abox(rows, text, path, diags):
                 issue(10, 'Relationship must have exactly one semantic label.', 'INVALID_RELATION_LABEL_COUNT')
             if 'IS_A' in labels:
                 issue(10, 'ABox must not declare inheritance.', 'INVALID_ABOX_DECLARATION')
+            if 'LOCATED_IN' in labels:
+                issue(10, 'Replace LOCATED_IN with space_id on the equipment node.', 'INVALID_ABOX_DECLARATION')
             for label in ('CONTAINS', 'DETECTION'):
                 if label in labels and row['direction'] != '->':
                     issue(10, f'{label} must be directed.', 'INVALID_RELATION_DIRECTION')
         else:
             if 'EquipmentType' in labels:
                 issue(10, 'ABox must not declare type nodes.', 'INVALID_ABOX_DECLARATION')
-            if 'Equipment' not in labels:
+            if 'Space' in labels:
+                if labels != ['Space'] or keys != ['name']:
+                    issue(10, 'Space requires only :Space and name.', 'INVALID_SPACE')
+                else:
+                    values = row['properties'][0][1]
+                    if len(values) != 1 or values[0][0] != 'string' or not values[0][1].strip():
+                        issue(10, 'Space name must be a single nonblank string.', 'INVALID_SPACE')
+            elif 'Equipment' not in labels:
                 issue(10, 'Equipment node lacks Equipment.', 'MISSING_EQUIPMENT_LABEL')
         for key, values, _ in row['properties']:
             for kind, raw, value_pos in values:
@@ -358,21 +368,37 @@ def inspect_abox(rows, text, path, diags):
                     _, error = number(raw)
                     if error:
                         issue(11, f'Property {key!r} value {raw!r} cannot be mapped: {error}.', error, value_pos)
+    spaces = {key for key, node in nodes.items() if any(t == 'Space' for t, _ in node['labels'])}
     for row in rows:
         if row['direction']:
             for endpoint in (row['a'], row['b']):
                 if endpoint not in nodes:
                     emit(diags, 6, f'Endpoint {endpoint!r} is not explicitly declared.', path,
                          text, row['pos'], row['id'])
+            a, b = row['a'], row['b']
+            if a not in nodes or b not in nodes or len(row['labels']) != 1:
+                continue
+            if a in spaces or b in spaces:
+                emit(diags, 10, 'Relationship endpoints must be equipment.',
+                     path, text, row['pos'], row['id'], 'INVALID_SPACE_ENDPOINT')
+        elif row['id'] not in spaces:
+            for key, values, pos in row['properties']:
+                if key != 'space_id':
+                    continue
+                if (len(values) != 1 or values[0][0] != 'string'
+                        or not values[0][1].strip() or values[0][1] not in spaces):
+                    emit(diags, 10, 'space_id must reference one declared Space in this model.',
+                         path, text, pos, row['id'], 'INVALID_SPACE_REFERENCE')
     return nodes, edges
 
 
 def inspect_topology(rows, nodes, text, path, diags):
+    nodes = {key: node for key, node in nodes.items() if node['labels'][0][0] != 'Space'}
     if len(nodes) < 2:
         return
     neighbors = {node: [] for node in nodes}
     for row in rows:
-        if row['direction'] is not None and row['a'] != row['b']:
+        if row['direction'] and row['a'] != row['b']:
             neighbors[row['a']].append(row['b'])
             neighbors[row['b']].append(row['a'])
 
@@ -418,6 +444,9 @@ def facts(tbox, abox):
         if edge:
             fact('relationship', row['id'], row['a'], row['b'], row['labels'][0][0],
                  'directed' if row['direction'] == '->' else 'undirected')
+        elif row['labels'][0][0] == 'Space':
+            fact('space', row['id'], row['properties'][0][1][0][1])
+            continue
         else:
             fact('equipment', row['id'])
             for label, _ in row['labels']:
@@ -608,9 +637,13 @@ def validate(model, engine='souffle', timeout=30):
                 diags[-1]['object_kind'] = object_kind
             if n == 29:
                 diags[-1].update(constraint_id=constraint, severity='warning' if kind == 'warning' else 'error')
+    model_version = tbox.version if tbox is not None else None
+    if tbox is not None and model_version is None:
+        emit(diags, 33, 'Add a top-level version string to tbox.yaml.', yaml_path)
     incomplete = bool(limitations) or any(d['id'] in ('EO-001', 'EO-002', 'EO-018', 'EO-019', 'EO-020', 'EO-027') for d in diags)
     status = 'incomplete' if incomplete else 'failed' if any(d['severity'] == 'error' for d in diags) else 'passed'
-    return {'status': status, 'skill_version': skill_version, 'diagnostics': diags, 'checks': checks,
+    return {'status': status, 'skill_version': skill_version,
+            'model_version': model_version, 'diagnostics': diags, 'checks': checks,
             'derived': derived, 'limitations': limitations,
             'scope': 'TBox and ABox validation; external bindings and engineering facts require review.'}
 
@@ -629,6 +662,7 @@ def main():
         print(json.dumps(report, ensure_ascii=True, indent=2))
     else:
         print('Status: ' + report['status'])
+        print('Model version: ' + (report['model_version'] or 'unavailable'))
         print('Skill version: ' + (report['skill_version'] or 'unavailable'))
         for d in report['diagnostics']:
             print(f"{d['id']} {d['severity']} {d['file'] or '-'}:{d['line'] or '-'}:{d['column'] or '-'} {d['message']} {d['reason']}")

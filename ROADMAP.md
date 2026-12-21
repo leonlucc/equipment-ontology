@@ -6,7 +6,7 @@
 
 | 分支与任务 | 主要改动范围 | 验收条件 |
 |---|---|---|
-| `bug/EO-T01` [关系诊断定位](#t01) | `scripts/validate.py`、`tests/test_edge_location.py` | 对液压示例的 R001 触发领域约束，报告指向该边的行列。节点定位保持正确，同名对象不误报位置。 |
+| `bug/EO-T01` [关系诊断定位](#t01) | `scripts/validate.py`、`tests/test_edge_location.py` | 对液压示例的 R007 触发领域约束，报告指向该边的行列。节点定位保持正确，同名对象不误报位置。 |
 | `feat/EO-T02` [规则声明顺序](#t02) | `scripts/domain.py`、`tests/test_rule_order.py`、`references/validation.md` | 交换声明与引用顺序，推理结果相同。未声明、重复声明和覆盖公共谓词仍被拒绝。 |
 | `feat/EO-T03` [持续集成](#t03) | `.github/workflows/` | PR 自动运行 Python 测试、两套示例校验和 Node 路由测试。缺少 64 位 Soufflé 2.5 或校验未完成时检查失败。 |
 | `feat/EO-T04` [规模基准](#t04) | `benchmarks/` | 固定种子生成 100 和 1,000 台设备的模型，提供复现命令并记录校验耗时、退出状态和环境。生成物不入库。 |
@@ -36,15 +36,15 @@ node tests/routing.cjs
 <a id="t01"></a>
 ### EO-T01 · 让关系诊断指向正确的源码行
 
-**无依赖。** 液压示例的领域规则若返回关系 ID，报告能显示 R001，却没有行列。复制 `assets/examples/hydraulic-hoist`，在副本的 `tbox.dl` 末尾追加以下规则，再对副本运行 `python3 scripts/validate.py <副本目录> --format json`。
+**无依赖。** 液压示例的领域规则若返回关系 ID，报告能显示 R007，却没有行列。复制 `assets/examples/hydraulic-hoist`，在副本的 `tbox.dl` 末尾追加以下规则，再对副本运行 `python3 scripts/validate.py <副本目录> --format json`。
 
 ```prolog
-warning("CHECK_EDGE",R) :- relationship(R,A,B,C,D), R = "R001".
+warning("CHECK_EDGE",R) :- relationship(R,A,B,C,D), R = "R007".
 ```
 
 **实现**　在 `scripts/validate.py` 的 `inspect_abox` 保留边的位置，检查 `validate` 中规则结果到 `emit` 的映射。供 T09 使用的定位信息需能区分节点和边。可新增可选字段 `object_kind`，取值 `node` 或 `edge`。同一 ID 同时命中两者且规则未提供类型时，保留 ID，位置和类型留空。保持现有规则签名。
 
-**验收**　在 `tests/test_edge_location.py` 断言 CHECK_EDGE 指向 `abox.pg` 的 R001 声明起点，行列从 1 开始。覆盖节点、同名和未知 ID。PR 附一条实际 JSON 诊断供 T09 对接。
+**验收**　在 `tests/test_edge_location.py` 断言 CHECK_EDGE 指向 `abox.pg` 的 R007 声明起点，行列从 1 开始。覆盖节点、同名和未知 ID。PR 附一条实际 JSON 诊断供 T09 对接。
 
 <a id="t02"></a>
 ### EO-T02 · 允许领域规则先引用后声明
@@ -82,7 +82,7 @@ mine(X) :- equipment(X).
 <a id="t05"></a>
 ### EO-T05 · 确定关系声明的写法和兼容策略
 
-**无依赖。** 将液压示例 R001 的 CONTAINS 改成 CONTAINS_WRONG，当前仍可能通过。项目允许扩展标签，需要约定如何区分合法扩展和拼写错误。
+**无依赖。** 将液压示例 R007 的 MECHANICAL 改成 MECHANICAL_WRONG，当前仍可能通过。项目允许扩展标签，需要约定如何区分合法扩展和拼写错误。
 
 **交付**　仅新增 `references/proposals/relations.md`。依据[建模规范第 3.2 节](references/specification.md)，用 FLUID 和一个自定义标签给出完整 YAML 声明和配套 PG。说明方向、无向端点交换、继承与多类型匹配、必填属性和类型。明确内置标签能否覆盖、未声明标签在默认和严格模式下的结果，以及严格模式由哪里开启。
 
@@ -118,11 +118,11 @@ mine(X) :- equipment(X).
 <a id="t09"></a>
 ### EO-T09 · 从校验弹窗跳到出错关系
 
-**依赖 EO-T01、EO-T06。** 用 [T01](#t01) 的 CHECK_EDGE 副本生成 HTML，在校验弹窗中找到 R001。目前对象 ID 只能阅读。
+**依赖 EO-T01、EO-T06。** 用 [T01](#t01) 的 CHECK_EDGE 副本生成 HTML，在校验弹窗中找到 R007。目前对象 ID 只能阅读。
 
 **实现**　在 `assets/topology/viewer.js` 渲染诊断时，给能唯一定位的关系增加“定位”按钮。点击后关闭弹窗，切到实例图，选中目标边并展示详情。若筛选或聚合隐藏了边，恢复可见性或给出明确操作提示。无法确定对象时保留原文。
 
-**验收**　扩展浏览器回归，验证 R001 可定位、平行边 R009 与 R010 不混选、缺失或歧义 ID 不误跳、旧报告不抛异常。示例副本在测试时生成。
+**验收**　扩展浏览器回归，验证 R007 可定位、平行边 R009 与 R010 不混选、缺失或歧义 ID 不误跳、旧报告不抛异常。示例副本在测试时生成。
 
 <a id="t10"></a>
 ### EO-T10 · 将浏览器回归接入 PR 检查

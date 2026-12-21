@@ -6,6 +6,8 @@
 python3 -m unittest discover -s tests -v
 ```
 
+运行 `node tests/layout.cjs` 检查多源分层、汇合、环路、关联排序和 20～200 节点的布局与路由。交叉指标按相邻层端点顺序的逆序数计算，基准为测试输入顺序。
+
 设备连线的纯几何回归检查（仅需 Node.js）：
 
 ```sh
@@ -48,3 +50,5 @@ node tests/example_browser.cjs /absolute/path/to/node_modules/playwright-core
 检查类型分支、物理组成折叠、关系多选、一跳与二跳、退出聚焦后保留关系，以及窄屏筛选计数、画布菜单和页面异常。
 
 运行 `node tests/aggregate.cjs` 检查同类型串并联识别、分叉和环路排除、原始记录保留及展开。
+
+三空间、55 台设备的三峡模型可通过环境变量 `THREE_SPACE_HTML` 指定本地生成页面，运行 `tests/example_browser.cjs` 时会额外检查空间分组开关、首层、测点、机泵层级与节点重叠。

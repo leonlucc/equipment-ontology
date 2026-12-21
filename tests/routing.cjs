@@ -75,3 +75,68 @@ console.log('PASS: straight horizontal/vertical, rounded orthogonal in four quad
   }
   assert.equal(new Set(valves.map(v=>routes.get('a'+v.id).sourceEndpoint)).size,6);
 }
+
+// Directed connections in a layered device graph share the obstacle and port router.
+{
+  const nodes=[n('a',0,0),n('b',0,180),n('c',0,360)];
+  const links=[edge('ab','a','b'),edge('ac','a','c'),edge('bc','b','c')];
+  const r=routeEdges(nodes,links.map(e=>({...e,directed:true})),180);
+  orthogonal(r.get('ac'));
+  assert.notEqual(r.get('ac').sourceEndpoint,r.get('ab').sourceEndpoint);
+  assert.notEqual(r.get('ac').targetEndpoint,r.get('bc').targetEndpoint);
+}
+{
+  const nodes=[n('a',0,0),n('b',250,0),n('c',500,180),n('d',750,180)];
+  const r=routeEdges(nodes,[edge('ac','a','c'),edge('bd','b','d')],180);
+  assert.notEqual(r.get('ac').points[1].y,r.get('bd').points[1].y);
+}
+
+// Mixed fan: a long branch, a reversed parallel pair and two adjacent branches.
+// Both ends must keep the same left-to-right order regardless of input order.
+function crosses(a,b){
+  for(let i=1;i<a.length;i++)for(let j=1;j<b.length;j++){
+    const [h,k,v,w]=close(a[i].y,a[i-1].y)?
+      [a[i-1],a[i],b[j-1],b[j]]:[b[j-1],b[j],a[i-1],a[i]];
+    if((h.x-v.x)*(k.x-v.x)<0&&(v.y-h.y)*(w.y-h.y)<0)return true;
+  }
+  return false;
+}
+for(const sx of [1,-1])for(const sy of [1,-1]){
+  const nodes=[n('hub',0,0,190,76),...[-600,-300,0,300].map((x,i)=>n(i,x*sx,(i?180:360)*sy,190,76))];
+  const links=[edge('r','hub',3),edge('c',2,'hub'),edge('a','hub',1),edge('l','hub',0),edge('b',1,'hub')].map(e=>({...e,directed:true}));
+  for(const order of [links,links.slice().reverse()]){
+    const routes=routeEdges(nodes,order,180);
+    const paths=['l','a','b','c','r'].map(id=>{
+      const r=routes.get(id);
+      orthogonal(r);
+      return links.find(e=>e.id===id).source==='hub'?r.points:r.points.slice().reverse();
+    });
+    paths.sort((a,b)=>a.at(-1).x-b.at(-1).x);
+    for(let i=0;i<paths.length;i++)for(let j=i+1;j<paths.length;j++){
+      const a=paths[i],b=paths[j];
+      assert.ok(a[0].x<b[0].x,'Hub ports must follow the remote endpoints');
+      assert.equal(crosses(a,b),false,JSON.stringify([a,b]));
+      assert.equal(overlap(a,b),0);
+    }
+  }
+}
+// All leaves on the same side: longer branches need to turn earlier.
+for(const sign of [-1,1]){
+  const hub=n('H',0,0,190,76);
+  const leaves=[4,1,3,2].map(i=>n(i,sign*i*240,180,190,76));
+  const routes=routeEdges([hub,...leaves],leaves.map(v=>edge(v.id,'H',v.id)),180);
+  for(let i=1;i<4;i++){
+    const a=routes.get(i).points,b=routes.get(i+1).points;
+    assert.ok(sign*a[0].x<sign*b[0].x);
+    assert.ok(a[1].y>b[1].y);
+    assert.equal(crosses(a,b),false);
+  }
+}
+// Side ports follow top-to-bottom geometry on dragged nodes.
+for(const sign of [-1,1]){
+  const nodes=[n('h',0,0,190,76),...[-120,0,120].map((y,i)=>n(i,600*sign,y,190,76))];
+  const r=routeEdges(nodes,[edge(2,'h',2),edge(1,1,'h'),edge(0,'h',0)],180);
+  const ports=[r.get(0).points[0],r.get(1).points.at(-1),r.get(2).points[0]];
+  assert.ok(ports.every(p=>p.x===95*sign));
+  assert.ok(ports[0].y<ports[1].y&&ports[1].y<ports[2].y);
+}
