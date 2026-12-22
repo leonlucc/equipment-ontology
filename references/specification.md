@@ -43,7 +43,7 @@
 | 字段 | 含义 | 示例 |
 |---|---|---|
 | `attributes` | 设备标识及静态特征 | `full_step_angle` |
-| `variables` | 分别命名的设定值、实测值、计算值或告警状态等 | `shaft_speed_actual` |
+| `variables` | 分别命名的设定值、实测值、设备状态、计算值或告警状态等 | `shaft_speed_actual` |
 | `operations` | 操作接口，可含输入参数映射 `inputs` 和输出参数映射 `outputs` | `move_relative` |
 
 属性、变量、操作及其参数宜用 `name` 声明显示名称，可用 `description` 补充工程含义、适用条件或来源。显示时优先使用 `name`，缺省时依次使用 `description`、成员或参数标识。两者均不参与约束判定。
@@ -67,8 +67,10 @@
 
 | 字段 | 含义 |
 |---|---|
-| `role` | 变量的主要用途。`setpoint` 表示设定值，`measured` 表示实测值或直接设备反馈，`calculated` 表示由其他值推算的结果，`alarm` 表示告警状态或代码（含直接采集的告警状态或代码） |
+| `role` | 变量的主要用途。`setpoint` 表示设定值，`measured` 表示通过测量获得的物理量，`status` 表示设备运行状态、工作模式或到位信号等，`calculated` 表示由其他值推算的结果，`alarm` 表示告警状态或代码 |
 | `binding_template` | 该变量绑定标识的模板，见 3.1.3 |
+
+应根据变量的主要业务含义选择 `role`，不应仅凭数据类型或采集方式判定。例如，位移传感器的实测行程属于 `measured`，限位开关的全开到位信号属于 `status`，根据行程推算的开度属于 `calculated`。直接采集的告警状态或代码仍属于 `alarm`。
 
 ### 2.3 继承和约束合并
 

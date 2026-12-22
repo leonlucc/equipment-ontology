@@ -158,6 +158,16 @@ class YamlTests(unittest.TestCase):
         self.yaml.write_text(self.base.replace('{max: 10}', '{max: 10, max_inclusive: false}'))
         self.expect('INVALID_ATTRIBUTE')
 
+    def test_status_role(self):
+        source = self.base.replace('  Child:', """      fully_open: {data_type: boolean, role: status}
+      operating_mode: {data_type: string, enum: [local, remote], role: status}
+  Child:""")
+        self.yaml.write_text(source)
+        self.expect('ENGINE_UNAVAILABLE')
+        variables = v.types_model.Model(source, v.number, v.NUM).effective['Child']['variables']
+        for name in ('fully_open', 'operating_mode'):
+            self.assertEqual(variables[name]['role'], 'status')
+
     def test_role_and_template_inheritance(self):
         source = self.base.replace('types:', 'binding_template: "plc.{id}.{variable}"\ntypes:', 1)
         source = source.replace('actual: {data_type: number, unit: rpm}',
@@ -187,6 +197,7 @@ class YamlTests(unittest.TestCase):
         for old, new, code in [
             ('role: measured', 'role: actual', 'INVALID_SCHEMA'),
             ('role: measured', 'role: measuring', 'INVALID_SCHEMA'),
+            ('role: measured', 'role: feedback', 'INVALID_SCHEMA'),
             ('{id}.{variable}', '{type}', 'INVALID_SCHEMA'),
             ('{id}.{variable}', '{id}{', 'INVALID_SCHEMA'),
             ('data_type: string, required: true', 'data_type: string, role: measured', 'INVALID_SCHEMA'),

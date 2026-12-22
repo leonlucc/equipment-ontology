@@ -131,7 +131,7 @@
         "multiple": {"type": "boolean"},
         "unit": {"$ref": "#/$defs/text"},
         "range": {"$ref": "#/$defs/range"},
-        "role": {"enum": ["setpoint", "measured", "calculated", "alarm"]},
+        "role": {"enum": ["setpoint", "measured", "status", "calculated", "alarm"]},
         "binding_template": {"$ref": "#/$defs/bindingTemplate"},
         "enum": {"type": "array", "minItems": 1, "uniqueItems": true}
       },
