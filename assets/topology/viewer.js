@@ -1022,7 +1022,17 @@
         !allRelations() || grouping.size ? '可恢复默认视图扩大范围，折叠设备可从列表定位' : '折叠设备可从列表定位';
       message.textContent += ` · 另有 ${hidden} 个已隐藏，${hint}`;
     }
-    if(matches.length){cy.elements().not('.filtered').addClass('search-dim');matches.removeClass('search-dim').addClass('search-match');matches.connectedNodes().removeClass('search-dim');const nodes=matches.nodes();if(nodes.length&&recenter)cy.animate({center:{eles:nodes},duration:180});}
+    if(matches.length){
+      // Compound parents pass their opacity on to every child, including hits.
+      cy.elements().not('.filtered,.space').addClass('search-dim');
+      matches.removeClass('search-dim').addClass('search-match');
+      matches.connectedNodes().removeClass('search-dim');
+      const nodes=matches.nodes();
+      if(nodes.length&&recenter){
+        cy.resize(); // The result banner changes the canvas height.
+        cy.stop(true).animate({center:{eles:nodes},duration:180});
+      }
+    }
     all('.list-row').forEach(b=>b.classList.toggle('search-hit',b.dataset.search.includes(q)));
   }
   function switchTab(next) {

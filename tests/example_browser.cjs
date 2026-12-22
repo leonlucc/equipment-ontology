@@ -137,6 +137,23 @@ async function verify(p) {
     return cy.nodes().find(n=>n.data('record')?.id==='S01').position('y')===0;
   },null,{timeout:3000});
   await check(7,10);await checkCylinder();
+  for(const query of ['p01','液压泵']){
+    await p.fill('#search',query);
+    await p.waitForFunction(()=>{
+      const cy=document.querySelector('#cy')._cyreg.cy;
+      const hit=cy.nodes('.search-match');
+      if(hit.length!==1||hit.data('record').id!=='P01')return false;
+      const {x,y}=hit.renderedPosition();
+      return Math.abs(x-cy.width()/2)<1 && Math.abs(y-cy.height()/2)<1;
+    },null,{timeout:3000});
+    const opacity=await p.evaluate(()=>{
+      const hit=document.querySelector('#cy')._cyreg.cy.nodes('.search-match');
+      return [hit.effectiveOpacity(),hit.siblings().first().effectiveOpacity()];
+    });
+    assert.deepEqual(opacity,[1,0.18]);
+  }
+  await p.press('#search','Escape');
+  assert.equal(await p.evaluate(()=>document.querySelector('#cy')._cyreg.cy.$('.search-match,.search-dim').length),0);
   await btn('更多画布操作');await btn('隐藏空间分组');await check(7,10);await checkCylinder();
   await btn('更多画布操作');await btn('显示空间分组');
   await select('P01');
