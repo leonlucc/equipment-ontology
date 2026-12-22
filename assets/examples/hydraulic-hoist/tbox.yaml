@@ -1,4 +1,4 @@
-version: "0.3.0"
+version: "0.3.1"
 name: 液压启闭机
 types:
   Equipment:
@@ -38,7 +38,7 @@ types:
     variables:
       outlet_pressure:
         name: 出口压力
-        role: actual
+        role: measured
         binding_template: "K01.{id}.pressure"
         data_type: number
         unit: MPa
@@ -94,7 +94,7 @@ types:
     variables:
       position_actual:
         name: 实测行程
-        role: actual
+        role: measured
         binding_template: "K01.{id}.stroke_pv"
         data_type: number
         unit: mm

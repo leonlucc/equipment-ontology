@@ -161,7 +161,7 @@ class YamlTests(unittest.TestCase):
     def test_role_and_template_inheritance(self):
         source = self.base.replace('types:', 'binding_template: "plc.{id}.{variable}"\ntypes:', 1)
         source = source.replace('actual: {data_type: number, unit: rpm}',
-                                'actual: {data_type: number, unit: rpm, role: actual}')
+                                'actual: {data_type: number, unit: rpm, role: measured}')
         source += '''
     variables:
       actual: {data_type: number, unit: rpm}
@@ -174,7 +174,7 @@ class YamlTests(unittest.TestCase):
                                      f'actual: {{data_type: number, unit: rpm{declaration}}}')
             self.yaml.write_text(variant)
             schema = v.types_model.Model(variant, v.number, v.NUM)
-            self.assertEqual(schema.effective['Child']['variables']['actual']['role'], 'actual')
+            self.assertEqual(schema.effective['Child']['variables']['actual']['role'], 'measured')
             self.pg.write_text(f'x :Equipment :Child name:"X" binding_actual:"{expected}"')
             self.expect('ENGINE_UNAVAILABLE')
             self.pg.write_text(f'x :Equipment :Child name:"X" binding_actual:"{expected.upper()}"')
@@ -185,10 +185,11 @@ class YamlTests(unittest.TestCase):
             self.expect('ENGINE_UNAVAILABLE')
 
         for old, new, code in [
-            ('role: actual', 'role: measured', 'INVALID_SCHEMA'),
+            ('role: measured', 'role: actual', 'INVALID_SCHEMA'),
+            ('role: measured', 'role: measuring', 'INVALID_SCHEMA'),
             ('{id}.{variable}', '{type}', 'INVALID_SCHEMA'),
             ('{id}.{variable}', '{id}{', 'INVALID_SCHEMA'),
-            ('data_type: string, required: true', 'data_type: string, role: actual', 'INVALID_SCHEMA'),
+            ('data_type: string, required: true', 'data_type: string, role: measured', 'INVALID_SCHEMA'),
             ('data_type: string, required: true', 'data_type: string, binding_template: "{id}"',
              'INVALID_SCHEMA'),
             ('actual: {data_type: number, unit: rpm}', 'actual: {data_type: number, unit: rpm, role: alarm}',
@@ -196,7 +197,7 @@ class YamlTests(unittest.TestCase):
         ]:
             self.yaml.write_text(source.replace(old, new))
             self.expect(code)
-        self.yaml.write_text(source.replace('role: actual', 'role: actual, binding_template: "{id}.pv"')
+        self.yaml.write_text(source.replace('role: measured', 'role: measured, binding_template: "{id}.pv"')
                              .replace('actual: {data_type: number, unit: rpm}',
                                       'actual: {data_type: number, unit: rpm, binding_template: "{id}.cv"}'))
         self.expect('MEMBER_CONFLICT')

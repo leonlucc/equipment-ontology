@@ -1,4 +1,4 @@
-version: "0.1.0"
+version: "0.1.1"
 binding_template: "plc_01.{id}.{variable}"
 
 types:
@@ -39,7 +39,7 @@ types:
         unit: rpm
       shaft_speed_actual:
         name: 实测轴转速
-        role: actual
+        role: measured
         data_type: number
         unit: rpm
       shaft_speed_drop_alarm:
