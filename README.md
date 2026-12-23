@@ -14,7 +14,7 @@ python3 -m pip install -r requirements.txt
 
 ## 参与开发
 
-从[开发路线图](ROADMAP.md)选任务，按[协作规约](CONTRIBUTING.md)认领、开发和提交 PR。
+[协作规约](CONTRIBUTING.md)仅适用于非本地模式下的协作开发。此时，从[开发路线图](ROADMAP.md)选任务，按规约认领、开发并提交 PR。本地模式下无需认领任务或提交 PR。
 
 ## 许可证
 
