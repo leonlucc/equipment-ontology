@@ -407,7 +407,7 @@
         const node = row.node, b = make('button','list-row'); b.type = 'button';
         b.style.setProperty('--depth',Math.min(row.depth,12)); b.dataset.kind = kind; b.dataset.key = node.key;
         b.dataset.search = (node.id + ' ' + name(node)).toLowerCase();
-        b.disabled = tab !== kind; b.setAttribute('aria-pressed',String(selected[kind] === node.key));
+        b.disabled = tab !== kind && tab !== 'bindings'; b.setAttribute('aria-pressed',String(selected[kind] === node.key));
         b.classList.toggle('active',tab === kind && selected[kind] === node.key);
         if (row.depth && !row.children) b.append(make('span','tree-elbow'));
         if (row.children) {
@@ -419,7 +419,10 @@
           b.addEventListener('keydown', e => {if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {e.preventDefault();const close=e.key==='ArrowLeft';if(close)collapsed[kind].add(node.id);else collapsed[kind].delete(node.id);renderLists();}});
         }
         b.append(make('span','row-name',nodeTitle(node)),make('span','identifier',node.id));
-        b.onclick = () => locateNode(node,kind);
+        b.onclick = () => {
+          if (tab === 'bindings') switchTab(kind);
+          locateNode(node,kind);
+        };
         container.append(b);
       }
       if (!container.children.length) container.append(make('p','empty-list',model.graph_available ? '无记录' : '模型结构不可用'));
@@ -452,6 +455,108 @@
     const candidates = group.clauses.map(c => (c.body.kind==='and'?c.body.children:[c.body]).filter(x=>x.kind==='call' && x.predicate==='instance_of'));
     return candidates[0]?.find(x => candidates.every(list=>list.some(y=>y.text.replace(/\s/g,'')===x.text.replace(/\s/g,'')))) || null;
   }
+  // Build once from the complete model. An unbound peer can be a link but never a row.
+  const roleNames = new Map([
+    ['setpoint','设定值'], ['measured','实测值'], ['status','状态值'],
+    ['calculated','计算值'], ['alarm','告警'], ['unspecified','未指定']
+  ]);
+  let bindingRows, bindingQuery = '';
+  function indexBindings() {
+    const types = new Map(), roles = new Set(), rows = [];
+    for (const device of model.abox.nodes) {
+      const entries = device.properties.filter(p => p.variable).flatMap(p =>
+        p.values.filter(v => String(v.value).trim()).map(v =>
+          ({label:p.name || p.variable, key:p.variable, path:v.value,
+            role:p.role || 'unspecified', dataType:p.data_type, description:p.description})));
+      if (!entries.length) continue;
+      const ids = device.labels.filter(id => id !== 'Equipment');
+      if (!ids.length) ids.push('Equipment');
+      for (const id of ids) types.set(id,nodeMaps.tbox.has(id) ? name(nodeMaps.tbox.get(id)) : id);
+      const type = ids.map(id => types.get(id)).join('、');
+      const peers = new Map();
+      for (const edge of incident.get(device.id)) {
+        if (edge.labels[0] !== 'DETECTION') continue;
+        const outgoing = edge.a === device.id;
+        const peer = nodeMaps.abox.get(outgoing ? edge.b : edge.a);
+        const arrow = !edge.directed ? '—' : outgoing ? '→' : '←';
+        peers.set(arrow + peer.id, {peer, label:arrow + ' ' + peer.id + ' ' + name(peer)});
+      }
+      for (const entry of entries) {
+        roles.add(entry.role);
+        entry.text = [entry.label,entry.key,entry.path,entry.role,roleNames.get(entry.role),
+          entry.dataType,entry.description].join(' ').toLowerCase();
+      }
+      const text = [device.id,name(device),type,...ids,
+        ...Array.from(peers.values(),p => p.label)].join(' ').toLowerCase();
+      rows.push({device,ids,type,entries,peers,text});
+    }
+    for (const [id,label] of types) {
+      const option = make('option','',label);
+      option.value = id;
+      $('#binding-type').append(option);
+    }
+    for (const role of roles) {
+      const option = make('option','',roleNames.get(role) || role);
+      option.value = role;
+      $('#binding-role').append(option);
+    }
+    return rows;
+  }
+  function renderBindings(q) {
+    bindingRows ??= indexBindings();
+    const type = $('#binding-type').value, detection = $('#binding-detection').checked;
+    const selectedRole = $('#binding-role').value;
+    const words = q.split(/\s+/);
+    const body = $('#binding-rows');
+    body.replaceChildren();
+    let devices = 0, count = 0;
+    for (const row of bindingRows) {
+      const {device,peers} = row;
+      if ((type && !row.ids.includes(type)) || (detection && !peers.size)) continue;
+      const entries = selectedRole ? row.entries.filter(e => e.role === selectedRole) : row.entries;
+      if (!entries.length || !words.every(word =>
+        row.text.includes(word) || entries.some(e => e.text.includes(word)))) continue;
+      devices++;
+      count += entries.length;
+      const shared = content => {
+        const cell = make('td');
+        cell.rowSpan = entries.length;
+        cell.append(content);
+        return cell;
+      };
+      entries.forEach(({label,key,path,role,dataType,description},i) => {
+        const tr = make('tr');
+        if (!i) tr.append(shared(row.type),shared(nodeBadge(device,'equipment',device.id)),
+          shared(nodeBadge(device,'equipment',name(device))));
+        const variable = make('td','',label), point = make('td');
+        if (label !== key) variable.append(make('small','',key));
+        const copy = make('button','binding-path',path);
+        copy.title = '复制外部变量标识';
+        copy.onclick = async () => {
+          try { await navigator.clipboard.writeText(path); toast('已复制外部变量标识'); }
+          catch { toast('无法访问剪贴板，请选中外部变量标识手动复制'); }
+        };
+        point.append(copy);
+        const usage = make('td'), tag = make('span','role-tag',roleNames.get(role) || role);
+        tag.dataset.role = role;
+        if (role !== 'unspecified') tag.title = role;
+        usage.append(tag);
+        tr.append(variable,point,usage,make('td','',dataType || '—'),
+          make('td','',description || '—'));
+        if (!i) {
+          const links = shared(peers.size ? '' : '—');
+          for (const item of peers.values()) links.append(nodeBadge(item.peer,'equipment',item.label));
+          tr.append(links);
+        }
+        body.append(tr);
+      });
+    }
+    $('#binding-count').textContent = `显示 ${devices} / ${bindingRows.length} 台已绑定设备 · ${count} 项绑定`;
+    $('#binding-empty').hidden = devices > 0;
+    $('#binding-empty').textContent = !model.graph_available ? '模型不可用，请查看校验诊断。' :
+      bindingRows.length ? '没有匹配的设备，请调整搜索或筛选条件。' : '当前模型没有已绑定变量的设备。';
+  }
+
   function renderRules() {
     const pane=$('#rules-panel'); pane.replaceChildren();
     const heading=make('div','rules-heading'), left=make('div');left.append(make('h2','','规则视图'));
@@ -1006,6 +1111,12 @@
 
   function search(recenter = true) {
     const q=$('#search').value.trim().toLowerCase(),message=$('#search-result');
+    if(tab==='bindings'){
+      message.hidden=true;
+      bindingQuery=$('#search').value;
+      renderBindings(q);
+      return;
+    }
     if(tab==='rules'){
       let matches=0;all('.rule-card').forEach(c=>{const hit=!q||c.dataset.search?.includes(q);c.classList.toggle('no-match',!hit);if(hit)matches++;});message.hidden=!q;message.textContent=q?`找到 ${matches} 个规则分组`:'';return;
     }
@@ -1036,17 +1147,25 @@
     all('.list-row').forEach(b=>b.classList.toggle('search-hit',b.dataset.search.includes(q)));
   }
   function switchTab(next) {
+    const bindings = next === 'bindings', graph = next === 'equipment' || next === 'type';
+    if (bindings) $('#search').value = bindingQuery;
+    else if (tab === 'bindings') $('#search').value = '';
+    document.body.classList.toggle('bindings-view',bindings);
+    $('#bindings-panel').hidden = $('#binding-tools').hidden = !bindings;
     closePopup();tab=next;closeDrawers();document.body.classList.toggle('rules-view',next==='rules');
     all('[data-tab]').forEach(b=>{const active=b.dataset.tab===next;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;});
-    $('#graph-panel').hidden=next==='rules';$('#rules-panel').hidden=next!=='rules';$('#graph-panel').setAttribute('aria-labelledby',next+'-tab');
-    $('#review-bar').hidden=next!=='rules'&&!model.graph_available;
+    $('#graph-panel').hidden = !graph;
+    $('#rules-panel').hidden = next !== 'rules';
+    if (graph) $('#graph-panel').setAttribute('aria-labelledby',next+'-tab');
+    $('#review-bar').hidden=graph&&!model.graph_available;
     renderViewTools();
     renderFocusMenu();
-    $('#export-png').disabled=next==='rules'||!model.graph_available;
-    const searchLabel = {equipment: '搜索设备、关系名称或 ID', type: '搜索类型名称或 ID', rules: '搜索规则 ID 或原文'}[next];
+    $('#export-png').disabled=!graph||!model.graph_available;
+    const searchLabel = {equipment: '搜索设备、关系名称或 ID', type: '搜索类型名称或 ID', rules: '搜索规则 ID 或原文', bindings: '搜索设备、变量、外部变量标识或检测连接设备'}[next];
     $('#search').placeholder = searchLabel;
     $('#search').setAttribute('aria-label', searchLabel);
     renderLists();
+    if (bindings) { cy?.unmount(); search(); return; }
     if(next==='rules'){if(cy)cy.unmount();const first=model.rules.groups[0];if(first)showRule(first);else resetDetails('规则视图','无可视化规则','','ƒ');}
     else mountGraph();search();
   }
@@ -1080,7 +1199,7 @@
     }finally{URL.revokeObjectURL(url);}
   }
   async function exportPNG() {
-    if(!cy || tab==='rules')return;
+    if(!cy || $('#graph-panel').hidden)return;
     const button=$('#export-png');button.disabled=true;
     try {
       // Ensure node SVG icons have loaded before the canvas export.
@@ -1089,7 +1208,7 @@
       const image=await cy.png({output:'blob-promise',bg:'#f9fbfc',scale:2,full:false});
       const blob=await withLegend(image);
       const url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download=(model.model.name+'-'+versionLabel+'-'+(tab==='type'?'类型视图':'设备视图')).replace(/[\\/:*?"<>|]/g,'_')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    }catch(e){toast('PNG 导出失败：'+e.message);}finally{button.disabled=tab==='rules'||!model.graph_available;}
+    }catch(e){toast('PNG 导出失败：'+e.message);}finally{button.disabled=$('#graph-panel').hidden||!model.graph_available;}
   }
   const versionLabel=model.validation.model_version?'v'+model.validation.model_version:'未标版本';
   $('#model-version').textContent=versionLabel;
@@ -1102,6 +1221,7 @@
   for(const [key,value]of Object.entries(model.counts))$('#total-'+key).textContent=value===null?'—':value;
   $('#equipment-count').textContent=model.counts.equipment??'—';$('#type-count').textContent=model.counts.types??'—';
   all('[data-tab]').forEach(b=>{b.onclick=()=>switchTab(b.dataset.tab);b.onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const tabs=all('[data-tab]'),i=tabs.indexOf(b);const index=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length;switchTab(tabs[index].dataset.tab);tabs[index].focus();}};});
+  $('#binding-type').onchange = $('#binding-role').onchange = $('#binding-detection').onchange = () => search();
   $('#search').oninput=()=>search();$('#search').onkeydown=e=>{if(e.key==='Escape'){$('#search').value='';search();}};
   $('#show-navigation').onclick=()=>openDrawer('#navigation','nav-open',$('#show-navigation'));
   $('#show-details').onclick=()=>openDrawer('#details','details-open',$('#show-details'));
@@ -1178,7 +1298,7 @@
     if(cy&&tab==='equipment'&&showSpaces&&locations.size)updateGraph();
   });
   new ResizeObserver(()=>{
-    if(!cy||tab==='rules')return;
+    if(!cy||$('#graph-panel').hidden)return;
     cy.resize();
     fit();
   }).observe($('#graph-panel'));

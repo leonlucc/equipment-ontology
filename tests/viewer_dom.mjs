@@ -254,6 +254,51 @@ try {
   assert.equal($('#detail-title').textContent,'类型详情');assert.equal($('#object-name').textContent,'液压缸');
   assert.equal(types.nodes(':selected').length,1);assert.equal(types.nodes(':selected')[0].data('record').id,'HydraulicCylinder');
   assert.ok(decodeURIComponent(types.nodes(':selected')[0].data('image')).includes('<path'));
+  $('#bindings-tab').click();
+  assert.match($('#binding-count').textContent,/3 \/ 3 台已绑定设备 · 5 项绑定/);
+  const deviceIds = () => all('#binding-rows tr td[rowspan]:first-child + td').map(td=>td.textContent);
+  assert.deepEqual(deviceIds(),['P01','K01','S01']);
+  const queryBindings = value => {
+    $('#search').value=value;
+    $('#search').dispatchEvent(new window.Event('input'));
+  };
+  assert.deepEqual(all('#bindings-panel th').slice(4,8).map(n=>n.textContent),
+    ['外部变量标识','变量用途','数据类型','说明']);
+  assert.deepEqual(all('#binding-rows tr:first-child td').slice(5,8).map(n=>n.textContent),
+    ['实测值','number','—']);
+  queryBindings('calculated number 开度标定');
+  assert.deepEqual(deviceIds(),['K01']);
+  assert.match($('#binding-rows').textContent,/告警boolean启闭机存在未解除的故障时为真/);
+  const filterRole = value => {
+    $('#binding-role').value=value;
+    $('#binding-role').dispatchEvent(new window.Event('change'));
+  };
+  filterRole('alarm');
+  assert.deepEqual(deviceIds(),[]);
+  queryBindings('告警');
+  assert.deepEqual(deviceIds(),['K01']);
+  assert.equal($('.role-tag').dataset.role,'alarm');
+  assert.equal($('.binding-path').textContent,'K01.H01.fault');
+  assert.match($('#binding-count').textContent,/1 \/ 3 台已绑定设备 · 1 项绑定/);
+  filterRole('');
+  queryBindings('液压缸 c01');
+  assert.deepEqual(deviceIds(),['S01']);
+  assert.match($('#binding-rows').textContent,/→ C01 液压缸/);
+  assert.doesNotMatch($('#binding-rows').textContent,/控制器|testAssembly/);
+  queryBindings('M01');
+  assert.equal($('#binding-empty').hidden,false);
+  for (const q of ['opening_actual','实际开度','open_pv','控制器']) {
+    queryBindings(q);
+    assert.deepEqual(deviceIds(),['K01']);
+    assert.equal(all('.binding-path').length,3);
+  }
+  queryBindings('');
+  $('#binding-type').value='Pump';
+  $('#binding-type').dispatchEvent(new window.Event('change'));
+  assert.deepEqual(deviceIds(),['P01']);
+  $('#binding-type').value='';
+  $('#binding-detection').click();
+  assert.deepEqual(deviceIds(),['S01']);
   $('[data-tab="rules"]').click();assert.equal($('#export-png').disabled,true);
   assert.equal($('#search').parentElement,$('#review-bar'));
   assert.ok($('#equipment-tools').hidden && $('#type-tools').hidden);

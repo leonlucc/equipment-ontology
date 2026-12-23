@@ -24,6 +24,7 @@
         <button class="tab active" data-tab="equipment" role="tab" aria-selected="true" id="equipment-tab" aria-controls="graph-panel">设备视图</button>
         <button class="tab" data-tab="type" role="tab" aria-selected="false" id="type-tab" aria-controls="graph-panel">类型视图</button>
         <button class="tab" data-tab="rules" role="tab" aria-selected="false" id="rules-tab" aria-controls="rules-panel">规则视图</button>
+        <button class="tab" data-tab="bindings" role="tab" aria-selected="false" id="bindings-tab" aria-controls="bindings-panel">变量视图</button>
       </div>
       <button class="mobile-trigger detail-trigger" id="show-details" aria-controls="details" aria-expanded="false">详情</button>
     </div>
@@ -72,6 +73,11 @@
         </div>
       </div>
       <input class="search" id="search" type="search" aria-label="搜索当前视图">
+      <div id="binding-tools" class="review-tools" hidden>
+        <select id="binding-type" aria-label="设备类型"><option value="">全部类型</option></select>
+        <select id="binding-role" aria-label="变量用途"><option value="">全部用途</option></select>
+        <label><input type="checkbox" id="binding-detection">仅有检测关系</label>
+      </div>
       <div id="reset-tools" class="review-tools">
         <button id="reset-view">恢复默认视图</button>
         <div class="tool-menu compact-view-tools">
@@ -93,6 +99,16 @@
         </div>
       </div>
       <div class="empty-state" id="graph-empty" hidden></div>
+    </section>
+    <section id="bindings-panel" role="tabpanel" aria-labelledby="bindings-tab" hidden>
+      <div class="binding-scroll">
+        <table aria-label="设备变量绑定">
+          <thead><tr><th>设备类型</th><th>设备 ID</th><th>设备名称</th><th>绑定变量</th><th>外部变量标识</th><th>变量用途</th><th>数据类型</th><th>说明</th><th>检测连接设备 <small>DETECTION</small></th></tr></thead>
+          <tbody id="binding-rows"></tbody>
+        </table>
+        <div class="empty-state" id="binding-empty" hidden></div>
+      </div>
+      <div id="binding-count" role="status"></div>
     </section>
     <section class="rules-panel" id="rules-panel" role="tabpanel" aria-labelledby="rules-tab" hidden></section>
   </main>

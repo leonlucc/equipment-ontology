@@ -163,7 +163,22 @@ async function verify(p) {
   assert.match(await p.innerText('#object-relations'),/hydraulic_oil/);
   await p.locator('.related-devices button.badge').filter({hasText:'电磁换向阀'}).click();
   assert.equal(await p.innerText('#object-id'),'V01');
-  assert.deepEqual(await p.locator('.tab').allTextContents(),['设备视图','类型视图','规则视图']);
+  assert.deepEqual(await p.locator('.tab').allTextContents(),['设备视图','类型视图','规则视图','变量视图']);
+  await p.click('#bindings-tab');
+  assert.equal(await p.isVisible('#navigation'),true);
+  assert.equal(await p.isVisible('#details'),false);
+  assert.equal(await p.locator('.binding-path').count(),5);
+  await p.selectOption('#binding-role',{label:'实测值'});
+  assert.deepEqual(await p.locator('.role-tag').allTextContents(),['实测值','实测值']);
+  await p.selectOption('#binding-role','');
+  await p.fill('#search','c01');
+  assert.deepEqual(await p.locator('.binding-path').allTextContents(),['K01.S01.stroke_pv']);
+  await p.locator('#binding-rows button').filter({hasText:'C01'}).click();
+  assert.equal(await p.innerText('#object-id'),'C01');
+  await p.click('#bindings-tab');
+  assert.equal(await p.inputValue('#search'),'c01');
+  await p.press('#search','Escape');
+  await p.click('#equipment-tab');
   await filter('MECHANICAL');await check(2,1);
   await filter('all');
   await select('P01');await focus(1);await check(4,4);
@@ -171,6 +186,20 @@ async function verify(p) {
   await focus(0);
   for(const width of [320,390,768,1366,1920]){
     await p.setViewportSize({width,height:844});
+    await p.click('#bindings-tab');
+    assert.equal(await p.evaluate(() => {
+      const panel = document.querySelector('.binding-scroll').getBoundingClientRect();
+      const count = document.querySelector('#binding-count').getBoundingClientRect();
+      return panel.width > 0 && panel.height > 0 && panel.right <= innerWidth &&
+        count.top >= panel.bottom && document.documentElement.clientWidth - panel.right >= 12 &&
+        panel.left - document.querySelector('#navigation').getBoundingClientRect().right >= 12 &&
+        document.documentElement.scrollWidth <= innerWidth;
+    }),true,`绑定表格应在页面内滚动 (${width}px)`);
+    if (width === 320) {
+      await p.click('#show-navigation');
+      await select('P01');
+      assert.equal(await p.innerText('#object-id'),'P01');
+    } else await p.click('#equipment-tab');
     await filter('FLUID','ELECTRICAL');
     assert.match(await p.getAttribute('#relation-trigger','aria-label'),/已选 2 类/);
     if(await p.isVisible('#show-navigation'))await p.click('#show-navigation');
@@ -227,6 +256,9 @@ async function verify(p) {
   await p.click('#type-tab');await check(2,1);
   await depth('全部展开');await check(3,2);
   await open('sluice-gate');
+  await p.click('#bindings-tab');
+  assert.match(await p.innerText('#binding-empty'),/没有已绑定/);
+  await p.click('#equipment-tab');
   await check(4,5);
   await select('H01');
   await p.locator('#relation-groups summary').first().click();

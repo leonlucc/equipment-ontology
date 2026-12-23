@@ -182,3 +182,49 @@ button.badge:hover,button.badge:focus-visible{background:#d6eee8;color:#07695e}
 .relation-row strong{display:block;margin-bottom:4px;font-weight:500}
 .relation-path{color:#60798a;font:11px/1.6 ui-monospace,monospace}
 .relation-row .property{padding:7px 0}
+
+/* Keep the navigation column and use the remaining space for the table. */
+@media(min-width:1251px) {
+  .bindings-view .workspace { grid-template-columns:258px minmax(0,1fr) }
+}
+.bindings-view :is(.details,.detail-trigger) { display:none }
+@media(max-width:760px) {
+  .bindings-view .tab-bar { grid-template-columns:auto minmax(0,1fr) }
+}
+#binding-tools { font-size:12px; gap:10px; flex-wrap:wrap; max-width:100% }
+#binding-tools label { display:flex; align-items:center; gap:4px }
+#binding-tools select { font:inherit; color:inherit; max-width:min(44vw,240px); padding:6px; border:1px solid #dce6ec; border-radius:6px; background:white }
+#bindings-panel { padding-inline:clamp(12px,1.6vw,32px); display:flex; flex-direction:column; min-height:0; background:white; flex:1 }
+#binding-count { flex:none; text-align:right; padding:12px 0; color:#50697a; font-size:12px }
+.role-tag { display:inline-block; border-radius:12px; padding:2px 9px; font-size:12px; font-weight:500; background:#eef2f6; color:#52677a }
+.role-tag[data-role="measured"] { background:#dff5ee; color:#086858 }
+.role-tag[data-role="setpoint"] { background:#e5efff; color:#2459a6 }
+.role-tag[data-role="calculated"] { background:#efeaff; color:#6742a2 }
+.role-tag[data-role="status"] { background:#fff2d8; color:#865107 }
+.role-tag[data-role="alarm"] { background:#ffe8e8; color:#ab323b }
+.binding-scroll { overflow:auto }
+.binding-scroll table { width:100%; min-width:1080px; text-align:left; font-size:13px; border-spacing:0; table-layout:fixed }
+.binding-scroll :is(th,td) { padding:10px 8px; line-height:1.55; border-bottom:1px solid #e5ecef; overflow-wrap:anywhere }
+.binding-scroll th { position:sticky; top:0; background:#f3f7f9; color:#536e80; font-weight:600 }
+.binding-scroll th:nth-child(2) { width:7% }
+.binding-scroll th:nth-child(4) { width:12% }
+.binding-scroll th:nth-child(5) { width:16% }
+.binding-scroll th:nth-child(6), .binding-scroll th:nth-child(7) { width:8% }
+.binding-scroll th:nth-child(8) { width:16% }
+.binding-scroll th:last-child { width:13% }
+.binding-scroll tr:hover { background:#f7fbfa }
+.binding-scroll small { display:block; color:#617888; margin-top:3px }
+.binding-scroll button.badge, .binding-scroll button { background:transparent; color:#08776a; font:inherit; padding:3px 0; text-align:left; overflow-wrap:anywhere; display:block; max-width:100% }
+.binding-scroll button:hover { text-decoration:underline }
+.binding-scroll .binding-path { font:12px/1.6 monospace; user-select:text }
+@container (max-width:620px) {
+  #binding-tools { width:100% }
+}
+@media(max-width:920px) {
+  .bindings-view .review-bar { flex-wrap:wrap }
+  .bindings-view .search { order:0; flex-basis:100% }
+}
+@media(max-width:520px) {
+  .tab-bar .tabs { gap:4px }
+  .tab-bar .mobile-trigger { padding-inline:4px }
+}

@@ -130,6 +130,9 @@ def build_data(model, inputs, report, output_dir=None):
                 if key.startswith('binding_'):
                     prop['variable'] = key[8:]
                     field = fields['variables'].get(key[8:], {})
+                    for metadata in ('role', 'data_type'):
+                        if metadata in field:
+                            prop[metadata] = field[metadata]
                 else:
                     field = fields['attributes'].get(key, {})
                     if key in fields['attributes'] and key not in own:
