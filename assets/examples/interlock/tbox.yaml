@@ -1,0 +1,28 @@
+version: "0.1.0"
+name: 控制器与执行机构联锁
+types:
+  Equipment:
+    name: 设备
+    attributes:
+      name: {data_type: string, required: true}
+  Controller:
+    name: 控制器
+  Actuator:
+    name: 执行机构
+  HydraulicCylinder:
+    name: 液压缸
+    extends: [Actuator]
+
+relations:
+  RELATIONSHIP:
+    name: 关系
+    attributes:
+      source_ref: {name: 资料来源, data_type: string, multiple: true}
+  INTERLOCK:
+    name: 联锁连接
+    description: 控制器到执行机构的静态联锁接口
+    direction: directed
+    endpoints:
+      - {a: [Controller], b: [Actuator]}
+    attributes:
+      signal_id: {name: 信号编号, data_type: string, required: true}

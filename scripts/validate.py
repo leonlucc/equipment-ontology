@@ -55,6 +55,9 @@ CATALOG = [
     ('DISCONNECTED_COMPONENT', 'Equipment component is disconnected from the rest of the ABox.'),
     ('INVALID_MODEL_REFERENCE', 'Invalid use of an external model type.'),
     ('MISSING_MODEL_VERSION', 'Model version is not specified.'),
+    ('INVALID_RELATION_DEFINITION', 'Invalid relationship type definition.'),
+    ('UNDECLARED_RELATION', 'Relationship type is not declared.'),
+    ('INVALID_RELATION', 'Relationship violates its type declaration.'),
 ]
 NUM = re.compile(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z')
 
@@ -347,7 +350,7 @@ def inspect_abox(rows, text, path, diags):
                 issue(10, 'ABox must not declare inheritance.', 'INVALID_ABOX_DECLARATION')
             if 'LOCATED_IN' in labels:
                 issue(10, 'Replace LOCATED_IN with space_id on the equipment node.', 'INVALID_ABOX_DECLARATION')
-            for label in ('CONTAINS', 'DETECTION'):
+            for label in types_model.DIRECTED_RELATIONS:
                 if label in labels and row['direction'] != '->':
                     issue(10, f'{label} must be directed.', 'INVALID_RELATION_DIRECTION')
         else:
@@ -390,6 +393,53 @@ def inspect_abox(rows, text, path, diags):
                     emit(diags, 10, 'space_id must reference one declared Space in this model.',
                          path, text, pos, row['id'], 'INVALID_SPACE_REFERENCE')
     return nodes, edges
+
+
+def inspect_relations(tbox, nodes, edges, issue):
+    # Resolve once per node, including ancestors of every explicitly assigned type.
+    types = {}
+    for obj, node in nodes.items():
+        labels = {label for label, _ in node['labels']}
+        if 'Equipment' in labels and labels <= tbox.types.keys():
+            types[obj] = set().union(*(tbox.lineage[t] for t in labels))
+
+    for obj, edge in edges.items():
+        left, right = types.get(edge['a']), types.get(edge['b'])
+        if not left or not right or len(edge['labels']) != 1:
+            continue
+        label, label_pos = edge['labels'][0]
+        if label == 'RELATIONSHIP':
+            issue(36, label, label_pos, obj, 'ABSTRACT_RELATION')
+            continue
+        spec = tbox.relations.get(label)
+        if spec is None:
+            if (label not in types_model.RESERVED_RELATIONS
+                    and types_model.RELATION_LABEL.fullmatch(label)):
+                issue(35, label, label_pos, obj, 'UNKNOWN_RELATION')
+            continue
+        directed = edge['direction'] == '->'
+        if 'direction' in spec and directed != (spec['direction'] == 'directed'):
+            if label not in types_model.DIRECTED_RELATIONS:  # Already checked by inspect_abox.
+                issue(36, label, edge['pos'], obj, 'INVALID_RELATION_DIRECTION')
+            continue
+
+        def matches(a, b):
+            return any(not a.isdisjoint(pair['a']) and not b.isdisjoint(pair['b'])
+                       for pair in spec['endpoints'])
+
+        if 'endpoints' in spec and not matches(left, right) and (directed or not matches(right, left)):
+            issue(36, f"{label}: {edge['a']}, {edge['b']}", edge['pos'], obj, 'INVALID_RELATION_ENDPOINTS')
+        attrs = spec.get('attributes', {})
+        seen = set()
+        for key, values, pos in edge['properties']:
+            seen.add(key)
+            if key in attrs:
+                types_model.check_value(attrs[key], key, values, pos, obj, issue)
+            elif key not in ('relationship_id', 'space_id'):
+                issue(25, key, pos, obj, 'UNDECLARED_ATTRIBUTE')
+        for key, field in attrs.items():
+            if field.get('required') and key not in seen:
+                issue(25, key, edge['pos'], obj, 'MISSING_REQUIRED')
 
 
 def inspect_topology(rows, nodes, text, path, diags):
@@ -613,6 +663,12 @@ def validate(model, engine='souffle', timeout=30):
             emit(diags, n, f'{sub}: {reason}' if sub else reason, abox_path, at, pos, obj, sub)
 
         tbox.check(abox, at, issue)
+
+        def edge_issue(*args):
+            issue(*args)
+            diags[-1]['object_kind'] = 'edge'
+
+        inspect_relations(tbox, nodes, edges, edge_issue)
         checks['structure'] = 'completed'
         checks['mapping'] = 'completed'
     if not any(d['severity'] == 'error' for d in diags):

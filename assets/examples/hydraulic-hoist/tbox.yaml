@@ -1,4 +1,4 @@
-version: "0.3.1"
+version: "0.4.0"
 name: 液压启闭机
 types:
   Equipment:
@@ -109,3 +109,45 @@ types:
         data_type: number
         unit: mm
         range: {min: 0, min_inclusive: false}
+
+relations:
+  RELATIONSHIP:
+    name: 关系
+    attributes:
+      source_ref: {data_type: string, multiple: true}
+  MECHANICAL:
+    direction: undirected
+    endpoints:
+      - {a: [Motor], b: [Pump]}
+    attributes:
+      connection_type: {data_type: string}
+  ELECTRICAL:
+    direction: undirected
+    endpoints:
+      - {a: [Controller], b: [Sensor, Valve]}
+    attributes:
+      line_id: {data_type: string}
+      connection_type: {data_type: string}
+  COMMUNICATION:
+    direction: undirected
+    endpoints:
+      - {a: [Controller], b: [Sensor]}
+    attributes:
+      line_id: {data_type: string}
+      protocol: {data_type: string}
+  DETECTION:
+    endpoints:
+      - {a: [Sensor], b: [Actuator]}
+    attributes:
+      connection_type: {data_type: string}
+  FLUID:
+    name: 液压连接
+    direction: undirected
+    endpoints:
+      - {a: [HydraulicTank], b: [Pump]}
+      - {a: [Pump], b: [Valve]}
+      - {a: [Valve], b: [HydraulicCylinder, HydraulicTank]}
+    attributes:
+      medium: {name: 介质, data_type: string, required: true}
+      port_a: {name: 第一端口, data_type: string}
+      port_b: {name: 第二端口, data_type: string}

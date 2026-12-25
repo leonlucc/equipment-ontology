@@ -139,6 +139,15 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 | EO-031 | `DISCONNECTED_COMPONENT` | Equipment component is disconnected from the rest of the ABox. | 警告 | 多个连通分量中含两台及以上设备的分量 | 遍历弱连通分量 |
 | EO-032 | `INVALID_MODEL_REFERENCE` | Invalid use of an external model type. | 错误 | 引用类型的继承、标签组合或组成方向违规 | TBox 与 ABox 校验 |
 | EO-033 | `MISSING_MODEL_VERSION` | Model version is not specified. | 警告 | 未声明整套模型版本 | 在 tbox.yaml 顶层补充 version |
+| EO-034 | `INVALID_RELATION_DEFINITION` | Invalid relationship type definition. | 错误 | 端点类型未知、标签冲突或属性约束矛盾 | 检查 YAML 关系声明 |
+| EO-035 | `UNDECLARED_RELATION` | Relationship type is not declared. | 错误 | 内置或自定义关系未声明 | 核对拼写或补充关系声明 |
+| EO-036 | `INVALID_RELATION` | Relationship violates its type declaration. | 错误 | 使用抽象根、方向或端点不匹配 | 核对 PG 边和关系声明 |
+
+## 关系校验
+
+[关系类型声明](specification.md#212-关系类型声明)缺少根类型、声明 `extends` 或根类型带方向或端点均报 EO-022。继承属性冲突报 EO-034。直接使用 `RELATIONSHIP` 作边标签报 EO-036（`ABSTRACT_RELATION`）。缺失端点先报 EO-006，端点类型未定义先报 EO-015，跳过该边的声明匹配。EO-035 的 `UNKNOWN_RELATION` 指向标签，EO-036 的 `INVALID_RELATION_DIRECTION` 和 `INVALID_RELATION_ENDPOINTS` 指向边起点。属性违规沿用 EO-025，未声明属性（`UNDECLARED_ATTRIBUTE`）定位到属性键，缺失必填项定位到边，值错误定位到对应值。以上关系实例诊断包含边 ID 和 `object_kind: edge`。
+
+方向和类型匹配不能验证真实工程接口。检测设备是否另接电气或通信线路仍需人工核查或领域规则。
 
 ## 结构与数值原因分类
 

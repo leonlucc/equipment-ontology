@@ -72,6 +72,10 @@ class YamlTests(unittest.TestCase):
   Pump: {name: 泵, model_ref: "./液压 #1/"}
   Motor: {name: 电机}
   Valve: {name: 阀, model_ref: ../valve}
+relations:
+  RELATIONSHIP: {name: 关系}
+  CONTAINS: {}
+  MECHANICAL: {}
 ''')
         device = 'p :Equipment :Pump name:"P" source_ref:"a","b"'
         local = 'm :Equipment :Motor name:"M" speed:5\n'
@@ -239,6 +243,13 @@ class YamlTests(unittest.TestCase):
         self.assertEqual([d['code'] for d in self.report()['diagnostics']], ['ENGINE_UNAVAILABLE', 'MISSING_MODEL_VERSION'])
 
     def test_relationship_properties(self):
+        self.yaml.write_text(self.base + """
+relations:
+  RELATIONSHIP: {name: 关系}
+  MECHANICAL:
+    attributes:
+      x: {data_type: number, multiple: true}
+""")
         prefix = 'x :Equipment name:"X"\ny :Equipment name:"Y"\ne: x -- y :'
         for suffix, reason in [('IS_A', 'INVALID_ABOX_DECLARATION'),
                                ('MECHANICAL relationship_id:"e"', 'RESERVED_EDGE_KEY'),
@@ -247,7 +258,7 @@ class YamlTests(unittest.TestCase):
             self.assertEqual(self.report()['diagnostics'][0]['reason_code'], reason)
         self.pg.write_text(prefix + 'MECHANICAL x:1,1.0,2')
         self.assertEqual([d['code'] for d in self.report()['diagnostics']], ['ENGINE_UNAVAILABLE', 'MISSING_MODEL_VERSION'])
-        schema = v.types_model.Model(self.base, v.number, v.NUM)
+        schema = v.types_model.Model(self.yaml.read_text(), v.number, v.NUM)
         facts = v.facts(schema, v.Parser(self.pg.read_text()).parse())
         self.assertEqual(facts.count('relationship_property_number('), 2)
 
@@ -383,6 +394,9 @@ class YamlTests(unittest.TestCase):
         report = v.validate(self.path)
         self.assertEqual(report['status'], 'passed', report)
         self.assertIn(['C01', 'Actuator'], report['derived']['instance_of'])
+        # Allow the generic actuator in this fixture so the domain rule can run.
+        self.yaml.write_text(self.yaml.read_text().replace('[HydraulicCylinder, HydraulicTank]',
+                                                           '[Actuator, HydraulicTank]'))
         self.pg.write_text(self.pg.read_text().replace(':HydraulicCylinder', ':Actuator')
                            .replace(' stroke:4000', ''))
         report = v.validate(self.path)

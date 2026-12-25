@@ -17,6 +17,8 @@ EXAMPLE = ROOT / 'assets/examples/stepper-motor'
 def generate(model, seed, size):
     rng = random.Random(seed)
     shutil.copyfile(EXAMPLE / 'tbox.yaml', model / 'tbox.yaml')
+    with (model / 'tbox.yaml').open('a', encoding='utf-8') as out:
+        out.write('\nrelations:\n  RELATIONSHIP: {name: 关系}\n  CONTAINS: {}\n')
     template = (EXAMPLE / 'abox.pg').read_text(encoding='utf-8').strip()
     with (model / 'abox.pg').open('w', encoding='utf-8', newline='\n') as out:
         for i in range(1, size + 1):

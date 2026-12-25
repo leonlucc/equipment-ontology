@@ -268,7 +268,7 @@ try {
     ['实测值','number','—']);
   queryBindings('calculated number 开度标定');
   assert.deepEqual(deviceIds(),['K01']);
-  assert.match($('#binding-rows').textContent,/告警boolean启闭机存在未解除的故障时为真/);
+  assert.match($('#binding-rows').textContent,/告警值boolean启闭机存在未解除的故障时为真/);
   const filterRole = value => {
     $('#binding-role').value=value;
     $('#binding-role').dispatchEvent(new window.Event('change'));

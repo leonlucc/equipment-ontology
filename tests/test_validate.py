@@ -10,6 +10,15 @@ from unittest.mock import patch
 from scripts import validate as v
 
 TBOX = '''version: "0.1.0"
+relations:
+  RELATIONSHIP: {name: 关系}
+  FLUID:
+    attributes:
+      port_a: {data_type: string}
+  CONTAINS: {}
+  ELECTRICAL: {}
+  COMMUNICATION: {}
+  MECHANICAL: {}
 types:
   Equipment:
     name: 设备
@@ -223,12 +232,13 @@ R:: "node id" -- "node id" :FLUID "a:b":false
 
     def test_topology_accepts_a_single_device_or_connected_graph(self):
         for abox in ('', 'A :Equipment\n', 'A :Equipment\nB :Equipment\nC :Equipment\n'
-                     'R1: B -> A :CONTAINS\nR2: B -- C :NETWORK\n'):
+                     'R1: B -> A :CONTAINS\nR2: B -- C :COMMUNICATION\n'):
             with self.subTest(abox=abox):
                 self.write(abox=abox)
                 report = self.engine_report()
                 self.assertEqual(report['checks']['topology'], 'completed')
                 self.assertEqual(report['diagnostics'], [])
+                self.assertEqual(report['status'], 'passed')
 
     def test_topology_is_skipped_for_undeclared_endpoints(self):
         self.write(abox='A :Equipment\nB :Equipment\nR: A -- C :FLUID\n')

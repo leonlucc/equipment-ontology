@@ -458,7 +458,7 @@
   // Build once from the complete model. An unbound peer can be a link but never a row.
   const roleNames = new Map([
     ['setpoint','设定值'], ['measured','实测值'], ['status','状态值'],
-    ['calculated','计算值'], ['alarm','告警'], ['unspecified','未指定']
+    ['calculated','计算值'], ['alarm','告警值'], ['unspecified','未指定']
   ]);
   let bindingRows, bindingQuery = '';
   function indexBindings() {

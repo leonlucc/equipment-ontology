@@ -7,6 +7,14 @@ import re
 import sys
 
 
+RELATION_LABEL = re.compile('[A-Z][A-Z0-9]*(_[A-Z0-9]+)*')
+DIRECTED_RELATIONS = ('CONTAINS', 'DETECTION')
+BUILTIN_RELATIONS = set(DIRECTED_RELATIONS) | {
+    'MECHANICAL', 'ELECTRICAL', 'FLUID', 'THERMAL', 'MAGNETIC', 'COMMUNICATION',
+}
+RESERVED_RELATIONS = {'IS_A', 'LOCATED_IN'}
+
+
 class Invalid(ValueError):
     def __init__(self, reason, pos=0, obj=None, code=21):
         super().__init__(reason)
@@ -72,6 +80,9 @@ def parse(text, number, numeric):
     error = next(validator.iter_errors(data), None)
     if error:
         path = tuple(error.absolute_path)
+        if (error.validator in ('pattern', 'not') and isinstance(error.instance, str)
+                and path + (error.instance,) in marks):
+            path += (error.instance,)
         raise Invalid(f'{".".join(map(str, path)) or "TBox"}: {error.message}',
                       marks.get(path, 0), path[1] if len(path) > 1 else None, 22)
     return data, marks
@@ -186,6 +197,20 @@ def merge(types, lineage, ancestry, binding_template):
     return effective
 
 
+def check_value(field, key, values, pos, obj, issue, *, device=False):
+    if len(values) > 1 and not field.get('multiple'):
+        issue(25, key, pos, obj, 'SINGLE_VALUE_REQUIRED')
+    for kind, raw, start in values:
+        if kind != field['data_type']:
+            issue(25, f"{key}: expected {field['data_type']}", start, obj, 'TYPE_MISMATCH')
+            continue
+        value = float(raw) if kind == 'number' else raw == 'true' if kind == 'boolean' else raw
+        if device and key == 'name' and not raw.strip():
+            issue(25, key, start, obj, 'BLANK_NAME')
+        elif not accepts(field, value):
+            issue(25, f'{key}: {raw}', start, obj, 'OUT_OF_RANGE')
+
+
 class Model:
     def __init__(self, text, number, numeric):
         data, marks = parse(text, number, numeric)
@@ -227,6 +252,54 @@ class Model:
             name = exc.args[1][0]
             raise Invalid(' -> '.join(exc.args[1]), marks['types', name], name, 13) from exc
 
+        self.relation_root = data.get('relations', {}).get('RELATIONSHIP')
+        self.relations = {}
+        if self.relation_root is not None:
+            self.resolve_relations(data['relations'])
+
+    def resolve_relations(self, declarations):
+        """Build concrete definitions independently of YAML declaration order."""
+        common = self.relation_attributes('RELATIONSHIP', self.relation_root, {})
+        for label, spec in declarations.items():
+            if label == 'RELATIONSHIP':
+                continue
+            path = ('relations', label)
+            if label in RESERVED_RELATIONS:
+                raise Invalid(f'{label} 不能声明为设备关系', self.marks[path], label, 34)
+            effective = dict(spec)
+            if label in DIRECTED_RELATIONS and effective.setdefault('direction', 'directed') != 'directed':
+                raise Invalid(f'{label} 必须有向', self.marks[path + ('direction',)], label, 34)
+            for i, pair in enumerate(spec.get('endpoints', [])):
+                for side, names in pair.items():
+                    for j, name in enumerate(names):
+                        if name not in self.types:
+                            pos = self.marks[path + ('endpoints', i, side, j)]
+                            raise Invalid(f'{label} 引用未声明端点类型 {name}', pos, label, 34)
+            effective['attributes'] = self.relation_attributes(label, spec, common)
+            if label == 'DETECTION' and 'connection_type' in effective['attributes']:
+                field = effective['attributes']['connection_type']
+                if field['data_type'] != 'string' or field.get('multiple'):
+                    owner = label if 'connection_type' in spec.get('attributes', {}) else 'RELATIONSHIP'
+                    pos = self.marks['relations', owner, 'attributes', 'connection_type']
+                    raise Invalid('检测连接形式必须是单值字符串', pos, label, 34)
+            self.relations[label] = effective
+
+    def relation_attributes(self, label, spec, common):
+        attrs = common.copy()
+        for key, field in spec.get('attributes', {}).items():
+            parent = common.get(key, {})
+            try:
+                # A refinement can only narrow the inherited value set.
+                if parent:
+                    field = {**{k: parent[k] for k in ('unit', 'multiple') if k in parent}, **field}
+                fields = [parent, field] if parent else [field]
+                constraints = combine_values(fields)
+            except ValueError as exc:
+                pos = self.marks['relations', label, 'attributes', key]
+                raise Invalid(f'{label}.{key}: {exc}', pos, label, 34) from exc
+            attrs[key] = {**parent, **field, **constraints}
+        return attrs
+
     def resolve(self, labels):
         references = self.references.keys() & labels
         if references:
@@ -256,7 +329,7 @@ class Model:
             if row['direction']:
                 if row['a'] in external and any(t == 'CONTAINS' for t, _ in row['labels']):
                     issue(32, f"外部引用设备 {row['a']} 不能包含本地部件", row['pos'], obj)
-                if row['labels'] and not re.fullmatch('[A-Z][A-Z0-9]*(_[A-Z0-9]+)*', row['labels'][0][0]):
+                if row['labels'] and not RELATION_LABEL.fullmatch(row['labels'][0][0]):
                     issue(25, '关系标签应采用 UPPER_SNAKE_CASE', row['pos'], obj)
                 continue
             if any(t == 'Space' for t, _ in row['labels']):
@@ -299,18 +372,7 @@ class Model:
                     reason = 'VARIABLE_VALUE' if key in effective['variables'] else 'UNDECLARED_ATTRIBUTE'
                     issue(25, key, pos, obj, reason)
                     continue
-                field = attrs[key]
-                if len(values) > 1 and not field.get('multiple'):
-                    issue(25, key, pos, obj, 'SINGLE_VALUE_REQUIRED')
-                for kind, raw, start in values:
-                    if kind != field['data_type']:
-                        issue(25, f"{key}: expected {field['data_type']}", start, obj, 'TYPE_MISMATCH')
-                        continue
-                    value = float(raw) if kind == 'number' else raw == 'true' if kind == 'boolean' else raw
-                    if key == 'name' and not raw.strip():
-                        issue(25, key, start, obj, 'BLANK_NAME')
-                    elif not accepts(field, value):
-                        issue(25, f'{key}: {raw}', start, obj, 'OUT_OF_RANGE')
+                check_value(attrs[key], key, values, pos, obj, issue, device=True)
             for key, field in attrs.items():
                 if field.get('required') and key not in seen:
                     issue(25, key, row['pos'], obj, 'MISSING_REQUIRED')

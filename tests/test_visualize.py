@@ -57,6 +57,12 @@ class ViewerTests(unittest.TestCase):
       precise: {data_type: number}
       enabled: {data_type: boolean}
       values: {data_type: string, multiple: true}
+relations:
+  RELATIONSHIP: {name: 关系}
+  FLUID:
+    attributes:
+      port_a: {data_type: string}
+      port_b: {data_type: string}
 ''', encoding='utf-8')
 
     def generate(self, **kwargs):
