@@ -69,6 +69,19 @@ class ValidatorTests(unittest.TestCase):
         self.assertEqual(report['status'], 'failed')
         self.assertEqual(report['checks']['public_rules'], 'not_run')
 
+    def test_quoted_line_breaks_preserve_identity(self):
+        for newline in ('\r', '\n', '\r\n'):
+            with self.subTest(newline=newline):
+                source = f'"A{newline}B" :Motor{newline}'
+                escaped = json.dumps('A' + newline + 'B')
+                (self.root / 'abox.pg').write_bytes((source + escaped + ' :Motor').encode())
+                duplicate = self.diagnostic(self.report(), 'EO-004')
+                self.assertEqual((duplicate['line'], duplicate['column']), (3, 1))
+                self.assertEqual(duplicate['object_id'], 'A' + newline + 'B')
+
+        self.write(abox='"A\rB" :Motor\n"A\\nB" :Motor\nR: "A\\rB" -- "A\\nB" :FLUID')
+        self.assertEqual([d['id'] for d in self.report()['diagnostics']], ['EO-018'])
+
     def test_node_and_edge_id_namespaces_are_separate(self):
         self.write(abox='M :Equipment\nM: M -- M :FLUID\n')
         self.assertEqual([d['id'] for d in self.report()['diagnostics']], ['EO-018'])

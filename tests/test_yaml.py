@@ -42,6 +42,16 @@ class YamlTests(unittest.TestCase):
         report = self.report()
         self.assertIn(code, [d['code'] for d in report['diagnostics']], report)
 
+    def test_type_id_rejects_trailing_newline(self):
+        self.yaml.write_text(self.base + '  "Pump\\n": {name: 泵}\n')
+        self.expect('INVALID_SCHEMA')
+
+    def test_model_reference_control_characters(self):
+        for code in (0x00, 0x1f, 0x7f, 0x80, 0x85, 0x9f):
+            with self.subTest(code=code):
+                self.yaml.write_text(self.base + f'  Pump: {{name: 泵, model_ref: "a\\u{code:04x}b"}}\n')
+                self.expect('INVALID_SCHEMA')
+
     def test_model_reference_schema(self):
         base = self.base + '  Pump: {name: 泵, model_ref: ../pump%s}\n'
         for extra in ('extends: [Equipment]', 'attributes: {}', 'variables: {}', 'operations: {}'):

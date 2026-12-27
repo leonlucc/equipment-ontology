@@ -79,7 +79,7 @@
     }
   },
   "$defs": {
-    "typeId": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$", "not": {"pattern": "^EquipmentType$|Group$"}},
+    "typeId": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9]*(?![\\s\\S])", "not": {"pattern": "^EquipmentType$|Group$"}},
     "text": {"type": "string", "minLength": 1},
     "bindingTemplate": {
       "type": "string",
@@ -142,7 +142,7 @@
         "model_ref": {
           "description": "相对于本模型目录的外部模型目录，以 / 分隔。",
           "type": "string",
-          "pattern": "^(?!/)(?=\\S)(?!.*\\s$)[^:\\\\\u0000-\u001f\u007f]+(?![\\s\\S])"
+          "pattern": "^(?!/)(?=\\S)(?!.*\\s$)[^:\\\\\u0000-\u001f\u007f-\u009f]+(?![\\s\\S])"
         },
         "name": {"$ref": "#/$defs/text"},
         "description": {"$ref": "#/$defs/text"},

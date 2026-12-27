@@ -42,7 +42,7 @@ def graph(source, filename):
         item = {'id': row['id'], 'labels': [label for label, _ in row['labels']],
                 'properties': [{'key': key, 'values': [{'type': kind, 'value': value}
                     for kind, value, _ in values]} for key, values, _ in row['properties']],
-                'source': {'file': filename, 'line': source.count('\n', 0, row['pos']) + 1}}
+                'source': {'file': filename, 'line': validator.source_line(source, row['pos'])}}
         kind = 'edge' if row['direction'] else 'node'
         # Separate scopes and node/edge namespaces; never expose internal keys as PG IDs.
         item['key'] = json.dumps([filename, kind, row['id'] if row['id'] is not None else index], ensure_ascii=False, separators=(',', ':'))

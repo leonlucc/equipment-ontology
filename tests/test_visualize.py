@@ -36,6 +36,12 @@ class ScriptReader(HTMLParser):
 
 
 class ViewerTests(unittest.TestCase):
+    def test_pg_line_breaks_in_values_and_source_positions(self):
+        graph = v.graph('# header\rA :Motor text:"a\rb\r\nc"\r\nB :Motor', 'abox.pg')
+        a, b = graph['nodes']
+        self.assertEqual(a['properties'][0]['values'][0]['value'], 'a\rb\r\nc')
+        self.assertEqual((a['source']['line'], b['source']['line']), (2, 5))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

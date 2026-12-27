@@ -71,7 +71,7 @@ class ParseError(ValueError):
 class Parser:
     """Cursor parser preserving declarations, numeric lexemes and source positions."""
     def __init__(self, text):
-        self.s = text.replace('\r\n', '\n').replace('\r', '\n')
+        self.s = text
         self.i = 0
 
     def fail(self, message):
@@ -80,11 +80,17 @@ class Parser:
     def peek(self):
         return self.s[self.i:self.i + 1]
 
+    def line_break(self):
+        if self.peek() not in ('\r', '\n'):
+            return False
+        self.i += 2 if self.s.startswith('\r\n', self.i) else 1
+        return True
+
     def empty(self):
         while self.peek() and self.peek() in ' \t':
             self.i += 1
         if self.peek() == '#':
-            while self.peek() and self.peek() != '\n':
+            while self.peek() and self.peek() not in '\r\n':
                 self.i += 1
 
     def dws(self):
@@ -95,10 +101,9 @@ class Parser:
                 self.i += 1
             had_spaces = self.i > spaces
             if self.peek() == '#':
-                while self.peek() and self.peek() != '\n':
+                while self.peek() and self.peek() not in '\r\n':
                     self.i += 1
-            if self.peek() == '\n':
-                self.i += 1
+            if self.line_break():
                 continue
             if had_spaces:
                 return True
@@ -165,7 +170,7 @@ class Parser:
             return ('string', self.quoted(), pos)
         if self.peek() == '-':
             start = self.i
-            while self.peek() and self.peek() not in ' \t\n,':
+            while self.peek() and self.peek() not in ' \t\r\n,':
                 self.i += 1
             raw = self.s[start:self.i]
             if not NUM.fullmatch(raw):
@@ -255,7 +260,7 @@ class Parser:
             else:
                 props.append(self.property())
         self.empty()
-        if self.peek() not in ('', '\n'):
+        if self.peek() not in ('', '\r', '\n'):
             self.fail('Unexpected content after statement.')
         return {'id': edge_id if direction else first, 'a': a, 'b': b,
                 'direction': direction, 'labels': labels, 'properties': props, 'pos': pos}
@@ -264,9 +269,7 @@ class Parser:
         result = []
         while self.i < len(self.s):
             self.empty()
-            if self.peek() == '\n':
-                self.i += 1
-            elif self.peek():
+            if not self.line_break() and self.peek():
                 result.append(self.statement())
         return result
 
@@ -289,10 +292,15 @@ def number(raw):
         return None, 'NUMBER_OVERFLOW'
 
 
+def source_line(text, pos):
+    """Count CRLF as one line break without changing quoted PG content."""
+    return 1 + text.count('\n', 0, pos) + text.count('\r', 0, pos) - text.count('\r\n', 0, pos)
+
+
 def emit(diags, n, reason, path=None, text='', pos=None, obj=None, reason_code=None):
     code, message = CATALOG[n - 1]
-    line = text.count('\n', 0, pos) + 1 if pos is not None else None
-    column = pos - text.rfind('\n', 0, pos) if pos is not None else None
+    line = source_line(text, pos) if pos is not None else None
+    column = pos - max(text.rfind('\n', 0, pos), text.rfind('\r', 0, pos)) if pos is not None else None
     diags.append(dict(id=f'EO-{n:03d}', code=code, message=message,
                       severity='warning' if n in (17, 30, 31, 33) else 'error', reason=reason,
                       reason_code=reason_code, file=str(path) if path else None,
