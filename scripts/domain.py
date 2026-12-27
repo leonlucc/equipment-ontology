@@ -100,7 +100,8 @@ def prepare(source, core, reserved):
     for name in predicates:
         if name not in allowed_body:
             raise ValueError(f'Invalid body predicate {name}')
-    public_outputs = {'instance_of', 'subtype', 'part_of', 'connection', 'direct_contains'}
+    public_outputs = {'instance_of', 'subtype', 'part_of', 'connection', 'direct_contains',
+                      'group_instance', 'group_type_of', 'member_of'}
     lines.extend(rules)
     for name in sorted(outputs):
         if name not in declared and name not in public_outputs:

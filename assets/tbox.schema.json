@@ -12,6 +12,20 @@
       "pattern": "^(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}(?![\\s\\S])"
     },
     "binding_template": {"$ref": "#/$defs/bindingTemplate"},
+    "group_types": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Z][A-Za-z0-9]*Group(?![\\s\\S])"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "pattern": "\\S"},
+          "description": {"$ref": "#/$defs/text"},
+          "max_groups_per_equipment": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
     "relations": {
       "type": "object",
       "propertyNames": {"pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*(?![\\s\\S])"},
@@ -65,7 +79,7 @@
     }
   },
   "$defs": {
-    "typeId": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$", "not": {"enum": ["EquipmentType", "Space"]}},
+    "typeId": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$", "not": {"pattern": "^EquipmentType$|Group$"}},
     "text": {"type": "string", "minLength": 1},
     "bindingTemplate": {
       "type": "string",
@@ -110,7 +124,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/members",
-          "propertyNames": {"not": {"enum": ["relationship_id", "space_id"]}},
+          "propertyNames": {"not": {"const": "relationship_id"}},
           "additionalProperties": {
             "$ref": "#/$defs/value",
             "properties": {"role": false, "binding_template": false}
@@ -140,7 +154,6 @@
         },
         "attributes": {
           "$ref": "#/$defs/members",
-          "propertyNames": {"not": {"const": "space_id"}},
           "additionalProperties": {
             "$ref": "#/$defs/value",
             "properties": {"role": false, "binding_template": false}

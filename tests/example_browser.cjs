@@ -46,7 +46,7 @@ async function verify(p) {
       await check(55,68);
       const summary=await p.evaluate(()=>{
         const cy=document.querySelector('#cy')._cyreg.cy;
-        const nodes=cy.nodes().not('.space,.filtered');
+        const nodes=cy.nodes().not('.frame,.filtered');
         const pos=id=>nodes.find(n=>n.data('record').id===id).position();
         return {
           roots:nodes.filter(n=>n.position('y')===0).map(n=>n.data('record').id).sort(),
@@ -58,7 +58,7 @@ async function verify(p) {
         };
       });
       assert.deepEqual(summary,{roots:['PLC','POWER'],sensors:21,driven:true,overlap:false});
-      if(grouped){await btn('更多画布操作');await btn('隐藏空间分组');}
+      if(grouped){await btn('更多画布操作');await btn('隐藏分组');}
     }
   }
   // Optional integration fixture for the external Three Gorges model.
@@ -154,11 +154,19 @@ async function verify(p) {
   }
   await p.press('#search','Escape');
   assert.equal(await p.evaluate(()=>document.querySelector('#cy')._cyreg.cy.$('.search-match,.search-dim').length),0);
-  await btn('更多画布操作');await btn('隐藏空间分组');await check(7,10);await checkCylinder();
-  await btn('更多画布操作');await btn('显示空间分组');
+  await btn('更多画布操作');await btn('隐藏分组');await check(7,10);await checkCylinder();
+  await btn('更多画布操作');await btn('显示分组');
+  await btn('更多画布操作');await p.selectOption('#group-type','SystemGroup');
+  await check(7,10);
+  assert.equal(await p.evaluate(()=>{
+    const cy=document.querySelector('#cy')._cyreg.cy;
+    const pumps=cy.nodes().filter(n=>n.data('record').id==='P01');
+    return pumps.length===1 && pumps.parent().data('caption');
+  }),'动力系统 ∩ 液压系统');
+  await btn('更多画布操作');await p.selectOption('#group-type','SpaceGroup');
   await select('P01');
   assert.match(await p.innerText('#object-properties'),/1 号液压泵站 · SP01/);
-  assert.doesNotMatch(await p.innerText('#object-relations'),/SP01|空间归属/);
+  assert.doesNotMatch(await p.innerText('#object-relations'),/SP01|分组归属/);
   await p.locator('#relation-groups summary').last().click();
   assert.match(await p.innerText('#object-relations'),/hydraulic_oil/);
   await p.locator('.related-devices button.badge').filter({hasText:'电磁换向阀'}).click();

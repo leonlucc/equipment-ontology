@@ -6,6 +6,17 @@
 
 版本号按一次发布递增，同一发布内的多轮修改合并到同一版本记录，不逐次递增。发布时同步更新版本号及本记录，完成技能结构、链接和相关内容检查，提交后为该提交创建 `v<版本号>` Git 标签。已发布标签不移动；项目引用公共规则时应记录所用技能版本。
 
+## 0.11.0 — 2026-12-27
+
+**破坏性变更**　通用分组取代专用空间机制。设备视图可切换分组类型或隐藏分组，详情列出各类型下的全部归属。液压启闭机示例升级到 0.5.0。无分组的模型可省略 `group_types`，已有设备类型 ID 若以 `Group` 结尾，须重命名并同步更新继承、端点、实例标签和规则引用。
+
+### 从 0.10.0 迁移
+
+1. 按[分组类型声明](references/specification.md#213-分组类型声明)在 `tbox.yaml` 增加 `SpaceGroup`，设置 `max_groups_per_equipment: 1` 保留原单空间约束。
+2. 保留原空间 ID 和名称，把 `:Space` 改成 `:SpaceGroup`。将所有设备的 `space_id` 按值汇总到对应分组，删除设备上的旧键。例如两台设备 A、B 都有 `space_id:"S"` 时，分组写作 `S :SpaceGroup name:"泵站" members:"A","B"`。空组省略 `members`。设备 ID 和工程边不变。
+3. 将规则中的 `equipment_property_string(E,"space_id",S), space(S,N)` 改为 `member_of(E,S), group_type_of(S,"SpaceGroup"), group_instance(S,N)`。旧标签和旧属性不再有内置语义，公共谓词 `space` 已移除。
+4. 更新模型版本，使用配套 Schema、规则库和脚本重新校验并生成离线页面。可对照[液压启闭机示例](assets/examples/hydraulic-hoist/abox.pg)核对成员和设备数量。
+
 ## 0.10.0 — 2026-12-27
 
 - **破坏性变更**　ABox 设备只标注最具体的已知类型。将 `M :Equipment :Motor` 改为 `M :Motor`，单独的 `M :Equipment` 保持不变。冗余祖先标签报 EO-025（`REDUNDANT_TYPE`）。查询全部设备时，将 `has_type(X,"Equipment")` 改为 `equipment(X)` 或 `instance_of(X,"Equipment")`。迁移后重新生成离线页面。

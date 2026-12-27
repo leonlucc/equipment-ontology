@@ -319,7 +319,9 @@ def load(path, diags):
         return None, parser.s
 
 
-def inspect_abox(rows, text, path, diags):
+def inspect_abox(rows, text, path, diags, tbox):
+    group_types = tbox.group_types if tbox else {}
+    groups = {}
     nodes, edges = {}, {}
     for row in rows:
         obj, pos = row['id'], row['pos']
@@ -349,20 +351,23 @@ def inspect_abox(rows, text, path, diags):
             if 'IS_A' in labels:
                 issue(10, 'ABox must not declare inheritance.', 'INVALID_ABOX_DECLARATION')
             if 'LOCATED_IN' in labels:
-                issue(10, 'Replace LOCATED_IN with space_id on the equipment node.', 'INVALID_ABOX_DECLARATION')
+                issue(10, 'Declare membership on the group instead of LOCATED_IN.', 'INVALID_ABOX_DECLARATION')
             for label in types_model.DIRECTED_RELATIONS:
                 if label in labels and row['direction'] != '->':
                     issue(10, f'{label} must be directed.', 'INVALID_RELATION_DIRECTION')
         else:
             if 'EquipmentType' in labels:
                 issue(10, 'ABox must not declare type nodes.', 'INVALID_ABOX_DECLARATION')
-            if 'Space' in labels:
-                if labels != ['Space'] or keys != ['name']:
-                    issue(10, 'Space requires only :Space and name.', 'INVALID_SPACE')
-                else:
-                    values = row['properties'][0][1]
-                    if len(values) != 1 or values[0][0] != 'string' or not values[0][1].strip():
-                        issue(10, 'Space name must be a single nonblank string.', 'INVALID_SPACE')
+            group = next((t for t in labels if t in group_types), None)
+            if group:
+                groups[obj] = group
+                names = next((v for k, v, _ in row['properties'] if k == 'name'), [])
+                if (len(labels) != 1 or set(keys) - {'name', 'members'} or len(names) != 1
+                        or names[0][0] != 'string' or not names[0][1].strip()):
+                    issue(10, 'Group requires one group type, a nonblank name and optional members.',
+                          'INVALID_GROUP')
+            elif any(t.endswith('Group') for t in labels) and tbox:
+                issue(10, 'Expected a concrete type declared in group_types.', 'UNKNOWN_GROUP_TYPE')
             elif not labels:
                 issue(10, 'Equipment node requires at least one type label.', 'MISSING_TYPE_LABEL')
         for key, values, _ in row['properties']:
@@ -371,27 +376,39 @@ def inspect_abox(rows, text, path, diags):
                     _, error = number(raw)
                     if error:
                         issue(11, f'Property {key!r} value {raw!r} cannot be mapped: {error}.', error, value_pos)
-    spaces = {key for key, node in nodes.items() if any(t == 'Space' for t, _ in node['labels'])}
+    # Resolve forward references only after collecting the entire node namespace.
+    equipment = {obj for obj, node in nodes.items() if tbox and node['labels']
+                 and all(t in tbox.types for t, _ in node['labels'])}
+    counts = {}
     for row in rows:
+        obj = row['id']
         if row['direction']:
             for endpoint in (row['a'], row['b']):
                 if endpoint not in nodes:
                     emit(diags, 6, f'Endpoint {endpoint!r} is not explicitly declared.', path,
-                         text, row['pos'], row['id'])
-            a, b = row['a'], row['b']
-            if a not in nodes or b not in nodes or len(row['labels']) != 1:
-                continue
-            if a in spaces or b in spaces:
-                emit(diags, 10, 'Relationship endpoints must be equipment.',
-                     path, text, row['pos'], row['id'], 'INVALID_SPACE_ENDPOINT')
-        elif row['id'] not in spaces:
-            for key, values, pos in row['properties']:
-                if key != 'space_id':
-                    continue
-                if (len(values) != 1 or values[0][0] != 'string'
-                        or not values[0][1].strip() or values[0][1] not in spaces):
-                    emit(diags, 10, 'space_id must reference one declared Space in this model.',
-                         path, text, pos, row['id'], 'INVALID_SPACE_REFERENCE')
+                         text, row['pos'], obj)
+                elif endpoint in groups:
+                    emit(diags, 10, 'Relationship endpoints must be equipment.',
+                         path, text, row['pos'], obj, 'INVALID_GROUP_ENDPOINT')
+        elif obj in groups:
+            group_type = groups[obj]
+            limit = group_types[group_type].get('max_groups_per_equipment')
+            members = next((v for k, v, _ in row['properties'] if k == 'members'), [])
+            seen = set()
+            for kind, member, pos in members:
+                if kind != 'string' or member not in equipment:
+                    emit(diags, 10, f'{member!r} must reference a declared equipment node.',
+                         path, text, pos, obj, 'INVALID_GROUP_MEMBER')
+                elif member in seen:
+                    emit(diags, 10, f'Duplicate member {member!r}.',
+                         path, text, pos, obj, 'DUPLICATE_GROUP_MEMBER')
+                elif limit is not None:
+                    pair = (group_type, member)
+                    counts[pair] = counts.get(pair, 0) + 1
+                    if counts[pair] > limit:
+                        emit(diags, 10, f'{member!r} exceeds {group_type} limit {int(limit)}.',
+                             path, text, pos, obj, 'GROUP_LIMIT_EXCEEDED')
+                seen.add(member)
     return nodes, edges
 
 
@@ -435,7 +452,7 @@ def inspect_relations(tbox, nodes, edges, issue):
             seen.add(key)
             if key in attrs:
                 types_model.check_value(attrs[key], key, values, pos, obj, issue)
-            elif key not in ('relationship_id', 'space_id'):
+            elif key != 'relationship_id':
                 issue(25, key, pos, obj, 'UNDECLARED_ATTRIBUTE')
         for key, field in attrs.items():
             if field.get('required') and key not in seen:
@@ -443,7 +460,6 @@ def inspect_relations(tbox, nodes, edges, issue):
 
 
 def inspect_topology(rows, nodes, text, path, diags):
-    nodes = {key: node for key, node in nodes.items() if node['labels'][0][0] != 'Space'}
     if len(nodes) < 2:
         return
     neighbors = {node: [] for node in nodes}
@@ -494,8 +510,12 @@ def facts(tbox, abox):
         if edge:
             fact('relationship', row['id'], row['a'], row['b'], row['labels'][0][0],
                  'directed' if row['direction'] == '->' else 'undirected')
-        elif row['labels'][0][0] == 'Space':
-            fact('space', row['id'], row['properties'][0][1][0][1])
+        elif row['labels'][0][0] in tbox.group_types:
+            props = {key: values for key, values, _ in row['properties']}
+            fact('group_instance', row['id'], props['name'][0][1])
+            fact('group_type_of', row['id'], row['labels'][0][0])
+            for _, member, _ in props.get('members', []):
+                fact('member_of', member, row['id'])
             continue
         else:
             fact('equipment', row['id'])
@@ -644,9 +664,10 @@ def validate(model, engine='souffle', timeout=30):
     abox, at = load(abox_path, diags)
     if abox is not None:
         first_abox_issue = len(diags)
-        nodes, edges = inspect_abox(abox, at, abox_path, diags)
-        if all(d['id'] == 'EO-011' for d in diags[first_abox_issue:]):
-            inspect_topology(abox, nodes, at, abox_path, diags)
+        nodes, edges = inspect_abox(abox, at, abox_path, diags, tbox)
+        if tbox and all(d['id'] == 'EO-011' for d in diags[first_abox_issue:]):
+            devices = {k: n for k, n in nodes.items() if n['labels'][0][0] not in tbox.group_types}
+            inspect_topology(abox, devices, at, abox_path, diags)
             checks['topology'] = 'completed'
     if present:
         checks['domain_rules'] = 'not_run'

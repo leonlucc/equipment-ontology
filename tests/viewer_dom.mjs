@@ -50,7 +50,7 @@ try {
   assert.equal($('#model-version').textContent,label);
   assert.ok(doc.title.includes(label));
   assert.equal(instances.length,1);const equipment=instances[0];
-  const frame=equipment.nodes('.space');
+  const frame=equipment.nodes('.frame');
   assert.equal(frame.length,1);
   assert.equal(frame.style('border-style'),'dashed');
   assert.deepEqual(frame.children().map(n=>n.data('record').id).sort(),['M01','P01','T01','V01']);
@@ -58,12 +58,24 @@ try {
   frameMember.position({x:origin.x+1200,y:origin.y});
   assert.ok(frame.outerWidth()>before);
   frameMember.position(origin);
-  $('#toggle-spaces').click();
+  $('#toggle-groups').click();
   assert.equal(equipment.nodes().length,8);assert.equal(equipment.edges().length,17);
   assert.ok(equipment.nodes().every(n=>n.width()===190));
-  $('#toggle-spaces').click();
-  assert.equal(equipment.nodes('.space').length,1);
-  $("#toggle-spaces").click(); // Verify the original routing with grouping disabled.
+  $('#toggle-groups').click();
+  assert.equal(equipment.nodes('.frame').length,1);
+  const choice=$('#group-type');
+  choice.value='SystemGroup';
+  choice.dispatchEvent(new window.Event('change'));
+  assert.equal(equipment.nodes('.frame').length,3);
+  assert.equal(equipment.nodes().not('.frame').length,8);
+  const shared=equipment.nodes().find(n=>n.data('record').id==='P01');
+  assert.equal(shared.parent().data('caption'),'动力系统 ∩ 液压系统');
+  choice.value='MaintenanceGroup';
+  choice.dispatchEvent(new window.Event('change'));
+  assert.equal(shared.parent().data('caption'),'机泵维护');
+  choice.value='SpaceGroup';
+  choice.dispatchEvent(new window.Event('change'));
+  $("#toggle-groups").click(); // Verify the original routing with grouping disabled.
   const sensor=equipment.nodes().find(n=>n.data('record').id==='S01');
   const svg=decodeURIComponent(sensor.data('image'));
   const lines=Array.from(svg.matchAll(/font-size="15" fill="#2b4658">([^<]*)</g),m=>m[1]);
@@ -124,9 +136,10 @@ try {
   assert.equal($('#object-name').textContent,'液压泵');assert.ok($('#object-properties').textContent.includes('16 MPa'));
   assert.ok($('#object-properties').textContent.includes('设备清册:第3页\n技术手册:第12页'));
   assert.deepEqual(all('#object-properties .property .key small').map(n=>n.textContent),
-    ['name','source_ref','rated_pressure','rated_flow','space_id','outlet_pressure']);
+    ['name','source_ref','rated_pressure','rated_flow','outlet_pressure','SpaceGroup','SystemGroup','MaintenanceGroup']);
   assert.deepEqual(all('#relation-groups h5').map(n=>n.firstChild.textContent),['物理组成','专业连接']);
   assert.ok($('#object-properties').textContent.includes('1 号液压泵站 · SP01'));
+  for (const id of ['SYS01','SYS02','MA01']) assert.ok($('#object-properties').textContent.includes(id));
   assert.ok(!$('#relation-groups').textContent.includes('SP01'));
   assert.ok($('#relation-groups').textContent.includes('所属总成'));
   assert.equal(all('#relation-groups .relation-row').length,4);
@@ -134,12 +147,12 @@ try {
   assert.equal($('#object-properties h4').nextElementSibling.querySelector('.value').textContent,'K01.P01.pressure');
   assert.ok($('#object-properties').textContent.includes('80 L/min'));
   all('[data-kind="equipment"]').find(b=>b.textContent.includes('C01')).click();
-  assert.equal($('#object-properties h4'),null);
+  assert.deepEqual(all('#object-properties h4').map(h=>h.textContent),['分组归属']);
   assert.ok($('#object-properties').textContent.includes('4000 mm'));
   assert.deepEqual(all('#relation-groups .relation-path').filter(n=>n.textContent.startsWith('FLUID')).map(n=>n.textContent),
     ['FLUID · R009','FLUID · R010']);
   assert.ok($('#relation-groups').textContent.includes('检测连接 ←'));
-  assert.ok(!$('#object-properties').textContent.includes('space_id'));
+  assert.ok(!$('#object-properties').textContent.includes('SpaceGroup'));
   assert.equal(all('.related-devices button.badge').filter(b=>b.textContent==='电磁换向阀').length,1);
   assert.ok(all('.relation-details').every(d=>!d.open));
   $('#relation-groups button').click();

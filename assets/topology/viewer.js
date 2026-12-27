@@ -16,13 +16,25 @@
   const idKey = (file, id) => JSON.stringify([file, 'node', id]);
   const graphFor = tab => model[tab === 'type' ? 'tbox' : 'abox'];
   const nodeMaps = Object.fromEntries(['abox','tbox'].map(s => [s, new Map(model[s].nodes.map(n => [n.id, n]))]));
-  const spaces = new Map((model.abox.spaces || []).map(s => [s.id, s]));
-  const locations = new Map();
-  for (const node of model.abox.nodes) {
-    const id = vals(node,'space_id')[0];
-    if (spaces.has(id)) locations.set(node.id,id);
+  const memberships = new Map();
+  for (const group of model.abox.groups || []) {
+    const type = group.labels[0];
+    for (const id of vals(group,'members')) {
+      if (!memberships.has(type)) memberships.set(type,new Map());
+      const index = memberships.get(type);
+      if (!index.has(id)) index.set(id,[]);
+      index.get(id).push(group);
+    }
   }
-  let showSpaces = true;
+  const groupTypes = Object.entries(model.tbox.group_types || {}).filter(([id])=>memberships.has(id));
+  const groupSelect = $('#group-type');
+  for (const [id,spec] of groupTypes) {
+    const option = make('option','',spec.name);
+    option.value = id;
+    option.title = spec.description || id;
+    groupSelect.append(option);
+  }
+  let showGroups = true;
   const relationStyles = Object.assign(Object.create(null), {
     CONTAINS: {name:'物理组成',color:'#a6bcb5',dash:true},
     MECHANICAL: {name:'机械连接',color:'#8496a5'},
@@ -351,11 +363,6 @@
     if (item.implicit !== undefined) properties.append(property('继承方式','extends',item.implicit ? '默认继承' : '显式继承'));
     function appendProperty(p) {
       const key = p.variable || p.key;
-      if (device && key === 'space_id' && !p.variable) {
-        const id = p.values[0].value;
-        properties.append(property('所在空间',key,name(spaces.get(id))+' · '+id));
-        return;
-      }
       const caption = device ? displayName(p,key) : labels[key] || key;
       const suffix = p.unit && !p.variable ? ' ' + p.unit : '';
       const row = property(caption,key,p.values.map(v => v.value + (v.type === 'number' ? suffix : '')).join('\n'));
@@ -373,6 +380,14 @@
         properties.append(make('h4','','变量绑定'));
         bindings.forEach(appendProperty);
       }
+    }
+    if (device && !item.links) {
+      const rows = [];
+      for (const [type,spec] of groupTypes) {
+        const groups = memberships.get(type).get(item.id);
+        if (groups) rows.push(property(spec.name,type,groups.map(g=>name(g)+' · '+g.id).join('\n')));
+      }
+      if (rows.length) properties.append(make('h4','','分组归属'),...rows);
     }
     if (item.effective) {
       $('#properties-title').hidden = !properties.childElementCount;
@@ -747,15 +762,22 @@
       isMotor:isa('Motor'),isPump:isa('Pump')});
   }
   const mobileLayout = window.matchMedia('(max-width: 760px)');
-  // Layout each space independently. Keep cross-space edges for the final routing pass.
-  function spatialLayout(g,layerGap,degree) {
-    const buckets = new Map(), owner = new Map();
+  // Cytoscape allows one parent per node. Frame each distinct membership set once.
+  function groupedLayout(g,layerGap,degree) {
+    const buckets = new Map(), owner = new Map(), framesBySet = new Map();
+    const index = memberships.get(groupSelect.value);
+    function frameFor(member) {
+      const groups = index.get(member.id);
+      if (!groups) return undefined;
+      const key = JSON.stringify(['frame',groups.map(g=>g.id)]);
+      if (!framesBySet.has(key)) framesBySet.set(key,{key,caption:groups.map(name).join(' ∩ ')});
+      return framesBySet.get(key);
+    }
     for (const node of g.nodes) {
-      const members = node.members || [node];
-      const ids = new Set(members.map(m => locations.get(m.id)));
-      const space = ids.size === 1 ? spaces.get(ids.values().next().value) : undefined;
-      if (!buckets.has(space)) buckets.set(space, {nodes:[], edges:[]});
-      const bucket = buckets.get(space);
+      const ids = new Set((node.members || [node]).map(frameFor));
+      const frame = ids.size === 1 ? ids.values().next().value : undefined;
+      if (!buckets.has(frame)) buckets.set(frame, {nodes:[], edges:[]});
+      const bucket = buckets.get(frame);
       bucket.nodes.push(node);
       owner.set(node.id, bucket);
     }
@@ -765,12 +787,12 @@
     }
     const positions = new Map(), frames = [];
     const limit = Math.max(mobileLayout.matches?840:1120, Math.ceil(Math.sqrt(g.nodes.length))*280);
-    // With several spaces, grow rows outwards from the supply area. Order
+    // With several groups, grow rows outwards from the supply area. Order
     // neighbouring areas by the horizontal positions of their incoming links.
     if(buckets.size>=3&&g.edges.some(e=>owner.get(e.a)!==owner.get(e.b))){
       const pending=[...buckets.values()];
-      for(const [space,bucket] of buckets){
-        bucket.space=space;
+      for(const [frame,bucket] of buckets){
+        bucket.frame=frame;
         bucket.cross=[];
       }
       for(const {a,b} of g.edges)if(owner.get(a)!==owner.get(b)){
@@ -791,7 +813,7 @@
           const target=links.reduce((sum,e)=>sum+positions.get(e.remote).x,0)/(links.length||1);
           const xs=[...local.values()].map(p=>p.x);
           const left=Math.min(...xs);
-          if(b.space)frames.push({space:b.space,nodes:b.nodes});
+          if(b.frame)frames.push({frame:b.frame,nodes:b.nodes});
           return {local,target,left,width:Math.max(...xs)-left+340};
         }).sort((a,b)=>a.target-b.target);
         let x=-blocks.reduce((sum,b)=>sum+b.width,0)/2, height=0;
@@ -807,14 +829,14 @@
       return {positions,frames};
     }
     let x=0, y=0, rowHeight=0;
-    for (const [space, bucket] of buckets) {
+    for (const [frame, bucket] of buckets) {
       const local = equipmentPositions(bucket,layerGap,degree);
       const xs = [...local.values()].map(p=>p.x);
       const left = Math.min(...xs), width = Math.max(...xs)-left+280;
       const height = Math.max(...[...local.values()].map(p=>p.y))+maxHeight(bucket,'abox')+128;
       if (x && x+width>limit) {y+=rowHeight; x=0; rowHeight=0;}
       for (const [id,p] of local) positions.set(id,{...p,x:x+p.x-left,y:y+p.y});
-      if (space) frames.push({space, nodes:bucket.nodes});
+      if (frame) frames.push({frame, nodes:bucket.nodes});
       x+=width;
       rowHeight=Math.max(rowHeight,height);
     }
@@ -822,16 +844,16 @@
   }
   function clearFrames() {
     // Detach children first: removing a Cytoscape parent also removes its children.
-    const frames = cy.nodes('.space');
+    const frames = cy.nodes('.frame');
     if (!frames.length) return;
     frames.children().move({parent:null});
     frames.remove();
   }
   function drawFrames(frames) {
-    for (const {space,nodes} of frames) {
-      cy.add({classes:'space', selectable:false, grabbable:false,
-        data:{id:space.key, record:space, caption:name(space)}});
-      cy.collection(nodes.map(n=>cy.getElementById(n.key)[0])).move({parent:space.key});
+    for (const {frame,nodes} of frames) {
+      cy.add({classes:'frame', selectable:false, grabbable:false,
+        data:{id:frame.key, record:frame, caption:frame.caption}});
+      cy.collection(nodes.map(n=>cy.getElementById(n.key)[0])).move({parent:frame.key});
     }
   }
   function elements(scope) {
@@ -840,7 +862,7 @@
   }
   const edgeColor=e=>relationStyles[e.data('relation')]?.color || '#8296a3';
   const styles=[
-    {selector:'node.space',style:{shape:'round-rectangle',padding:27,'background-color':'#d6eee9','background-opacity':0.13,'border-style':'dashed','border-width':1.5,'border-color':'#89b5af',label:'data(caption)',color:'#216761','font-size':15,'font-weight':600,'text-margin-y':-7,'text-wrap':'ellipsis','text-max-width':228,'text-background-color':'#f9fbfc','text-background-opacity':1,'text-background-padding':3,events:'no'}},
+    {selector:'node.frame',style:{shape:'round-rectangle',padding:27,'background-color':'#d6eee9','background-opacity':0.13,'border-style':'dashed','border-width':1.5,'border-color':'#89b5af',label:'data(caption)',color:'#216761','font-size':15,'font-weight':600,'text-margin-y':-7,'text-wrap':'ellipsis','text-max-width':228,'text-background-color':'#f9fbfc','text-background-opacity':1,'text-background-padding':3,events:'no'}},
     {selector:'node[scope]',style:{shape:'round-rectangle',width:e=>e.data('scope')==='abox'?190:230,height:e=>nodeLayout(e.data('record'),e.data('scope')).height,'background-color':'#fff','border-color':'#dce4eb','border-width':1.2,'background-image':'data(image)','background-fit':'contain','background-width':'100%','background-height':'100%','background-image-containment':'inside','overlay-opacity':0}},
     {selector:'edge',style:{'curve-style':'bezier','control-point-step-size':66,width:2,'line-color':edgeColor,'target-arrow-color':edgeColor,'target-arrow-shape':e=>e.data('record').directed?'triangle':'none','arrow-scale':0.8,'line-style':e=>relationStyles[e.data('relation')]?.dash?'dashed':'solid',label:'data(caption)','font-size':11,color:edgeColor,'text-background-color':'#f9fbfc','text-background-opacity':0.95,'text-background-padding':4,'text-background-shape':'round-rectangle','source-label':'data(portA)','target-label':'data(portB)','source-text-offset':20,'target-text-offset':20,'source-text-margin-x':e=>e.data('routePortX')||0,'target-text-margin-x':e=>e.data('routePortX')||0,'source-text-margin-y':e=>e.data('routePortY')??13,'target-text-margin-y':e=>e.data('routePortY')??13,'text-margin-x':e=>e.data('routeLabelX')||0,'text-margin-y':e=>e.data('routeLabelY')??-8,'overlay-opacity':0}},
     {selector:'edge[scope="tbox"][relation!="IS_A"]',style:{'font-size':14,'font-weight':600,color:'#435c70','text-background-padding':2}},
@@ -891,7 +913,7 @@
   }
   function routeGraph(graph) {
     if(graph.data('view')==='type')return;
-    const nodes=graph.nodes().not('.filtered,.space').map(n=>({id:n.id(),...n.position(),width:n.outerWidth(),height:n.outerHeight()}));
+    const nodes=graph.nodes().not('.filtered,.frame').map(n=>({id:n.id(),...n.position(),width:n.outerWidth(),height:n.outerHeight()}));
     const edges=graph.edges().not('.filtered').map(e=>({id:e.id(),source:e.source().id(),target:e.target().id(),localSensor:e.source().data('sensorHost')===e.target().data('record').id,directed:e.data('record').directed}));
     const topology=graph.data('view')==='topology';
     const router=topology?EquipmentRouting.routeTypes:EquipmentRouting.routeEdges;
@@ -976,8 +998,9 @@
 
   function renderViewTools() {
     const equipment = model.graph_available && tab === 'equipment';
-    $('#toggle-spaces').hidden = !equipment || !locations.size;
-    $('#toggle-spaces').textContent = showSpaces ? '隐藏空间分组' : '显示空间分组';
+    $('#group-choice').hidden = !equipment || groupTypes.length < 2;
+    $('#toggle-groups').hidden = !equipment || !groupTypes.length;
+    $('#toggle-groups').textContent = showGroups ? '隐藏分组' : '显示分组';
     $('#equipment-tools').hidden = !equipment;
     $('#type-tools').hidden = !model.graph_available || tab !== 'type';
     $('#type-tree').setAttribute('aria-pressed',String(!topologyMode));
@@ -1099,8 +1122,8 @@
     const layerGap=tab==='equipment'?maxHeight(g,'abox')+Math.min(150,80+6*Math.max(0,...lanes.values())):0;
     const topology=inTopology()&&!keepPositions ? EquipmentLayout.typeTopology(g,maxHeight(g,'tbox')) : null;
     if(!keepPositions)cy.data('layerGap',topology?.layerGap??layerGap);
-    const spatial = tab==='equipment' && showSpaces && locations.size ? spatialLayout(g,layerGap,degree) : null;
-    const pos = keepPositions ? null : topology?.positions || spatial?.positions || (
+    const grouped = tab==='equipment' && showGroups && groupTypes.length ? groupedLayout(g,layerGap,degree) : null;
+    const pos = keepPositions ? null : topology?.positions || grouped?.positions || (
       tab==='type'?typePositions(g):equipmentPositions(g,layerGap,degree));
     const keys=new Set([...g.nodes,...g.edges].map(r=>r.key));
     cy.batch(()=>{
@@ -1135,7 +1158,7 @@
       cy.edges().toggleClass('compact',inTopology()?connectionLabels==='selected':g.edges.length>8);
     });
     const scope=tab==='type'?'tbox':'abox';
-    if (spatial) drawFrames(spatial.frames);
+    if (grouped) drawFrames(grouped.frames);
     const projected=g.nodes.find(n=>n.members?.some(m=>m.key===selected[tab])||(n.members&&n.key===selected[tab]));
     if(projected)showObject(projected,scope);
     else if(!keys.has(selected[tab])&&g.nodes.length)showObject(g.nodes.find(n=>tab==='equipment'&&n.id===focusId)||g.nodes[0],scope);
@@ -1211,7 +1234,7 @@
     cy.elements().removeClass('search-match search-dim');all('.list-row').forEach(b=>b.classList.remove('search-hit'));
     if(!q){message.hidden=true;return;}
     const hit=e=>{const r=e.data('record');return [r.id,name(r),r.labels.join(' '),inTopology()&&e.isEdge()?connectionName(r.id):''].some(v=>String(v||'').toLowerCase().includes(q));};
-    const matches=cy.elements().not('.filtered,.space').filter(hit);
+    const matches=cy.elements().not('.filtered,.frame').filter(hit);
     const hidden=cy.elements('.filtered').filter(hit).length;
     message.hidden=false;message.textContent=`当前视图找到 ${matches.length} 个对象`;
     if (hidden) {
@@ -1222,7 +1245,7 @@
     }
     if(matches.length){
       // Compound parents pass their opacity on to every child, including hits.
-      cy.elements().not('.filtered,.space').addClass('search-dim');
+      cy.elements().not('.filtered,.frame').addClass('search-dim');
       matches.removeClass('search-dim').addClass('search-match');
       matches.connectedNodes().removeClass('search-dim');
       const nodes=matches.nodes();
@@ -1320,7 +1343,8 @@
     if(e.key==='Tab'&&drawer){const focusable=Array.from(drawer.querySelectorAll('button:not([disabled]),input:not([disabled])'));const first=focusable[0],last=focusable[focusable.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}
   });
   $('#fit-small').onclick=fit;
-  $('#toggle-spaces').onclick=()=>{closePopup(true);showSpaces=!showSpaces;updateGraph();};
+  groupSelect.onchange=()=>{closePopup(true);showGroups=true;updateGraph();};
+  $('#toggle-groups').onclick=()=>{closePopup(true);showGroups=!showGroups;updateGraph();};
   $('#relayout').onclick=()=>{closePopup(true);updateGraph();};
   $('#zoom-in').onclick=()=>{if(cy)cy.zoom({level:Math.min(cy.maxZoom(),cy.zoom()*1.2),renderedPosition:{x:cy.width()/2,y:cy.height()/2}});};
   $('#zoom-out').onclick=()=>{if(cy)cy.zoom({level:Math.max(cy.minZoom(),cy.zoom()/1.2),renderedPosition:{x:cy.width()/2,y:cy.height()/2}});};
@@ -1398,7 +1422,8 @@
   function restoreDefaultView() {
     closePopup(true);
     activeRelations = new Set(relationTypes);
-    showSpaces = true;
+    showGroups = true;
+    groupSelect.selectedIndex = 0;
     folded.equipment = defaultFolds();
     assemblyBaseline = null;
     resetGroups();
@@ -1422,7 +1447,7 @@
     updateGraph();
   };
   mobileLayout.addEventListener('change',()=>{
-    if(cy&&tab==='equipment'&&showSpaces&&locations.size)updateGraph();
+    if(cy&&tab==='equipment'&&showGroups&&groupTypes.length)updateGraph();
   });
   new ResizeObserver(()=>{
     if(!cy||$('#graph-panel').hidden)return;

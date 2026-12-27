@@ -240,3 +240,5 @@ button.badge:hover,button.badge:focus-visible{background:#d6eee8;color:#07695e}
   #connection-menu { top:100%; left:8px; }
   #type-tools button { padding-inline:4px; }
 }
+
+#group-type { min-width: 0; max-width: 180px; padding: 5px; color: inherit; background: white; border: 1px solid #dae5eb; border-radius: 4px; }

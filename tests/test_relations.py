@@ -67,7 +67,7 @@ class Relations(unittest.TestCase):
             ('INTERLOCK', 'bad', 22),
             ('INTERLOCK', 'IS_A', 34), ('INTERLOCK', 'LOCATED_IN', 34),
             ('[Controller]', '[Unknown]', 34), ('[Actuator]', '[]', 22),
-            ('signal_id', 'space_id', 22), ('signal_id', 'relationship_id', 22),
+            ('signal_id', 'relationship_id', 22),
             ('string, required', 'integer, required', 22),
             ('min: 0', 'min: 2, max: 1', 34), ('local', 'Bad', 34),
             ('directed', 'both', 22), ('direction:', 'name: 重复\n    direction:', 21),

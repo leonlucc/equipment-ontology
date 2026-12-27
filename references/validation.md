@@ -11,7 +11,7 @@
 
 ### ABox 连通性
 
-PG 结构有效后，校验器检查ABox 中设备的弱连通性（排除空间节点），无需 Soufflé。物理组成和所有专业连接均参与检查，有向边按无向边处理，自环无法连到其他设备。
+TBox 可用且 PG 结构有效后，校验器检查 ABox 中设备的弱连通性（排除分组节点），无需 Soufflé。物理组成和所有专业连接均参与检查，有向边按无向边处理，自环无法连到其他设备。
 
 - 至少有两台设备时，每个没有连到其他设备的节点报告 EO-030。
 - 存在多个连通分量时，每个含两台及以上设备的分量报告 EO-031。报告以该分量中最早声明的设备作为定位点，JSON 的 `member_ids` 列出该分量的全部设备 ID。
@@ -157,9 +157,12 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 | EO-010 | `MISSING_TYPE_LABEL` | 设备节点未标注任何类型 |
 | EO-010 | `INVALID_RELATION_LABEL_COUNT` | 关系语义标签数量不为 1 |
 | EO-010 | `INVALID_RELATION_DIRECTION` | CONTAINS 或 DETECTION 使用无向边 |
-| EO-010 | `INVALID_SPACE` | 空间混用标签、含额外属性或缺少有效的单值名称 |
-| EO-010 | `INVALID_SPACE_ENDPOINT` | 关系端点涉及空间 |
-| EO-010 | `INVALID_SPACE_REFERENCE` | `space_id` 不是单个非空白字符串，或未引用本模型的空间节点 |
+| EO-010 | `UNKNOWN_GROUP_TYPE` | 使用隐式 Group 或未声明的分组类型 |
+| EO-010 | `INVALID_GROUP` | 混用标签、含额外属性或缺少有效的单值名称 |
+| EO-010 | `INVALID_GROUP_ENDPOINT` | 关系端点涉及分组 |
+| EO-010 | `INVALID_GROUP_MEMBER` | 成员不是引用本模型设备的字符串 |
+| EO-010 | `DUPLICATE_GROUP_MEMBER` | 同一分组内重复引用设备 |
+| EO-010 | `GROUP_LIMIT_EXCEEDED` | 设备在该类型下的归属数量超过上限 |
 | EO-011 | `INTEGER_PRECISION_LOSS` | 数学整数无法精确映射；包括数值为整数的小数及科学记数形式 |
 | EO-011 | `NON_FINITE_NUMBER` | 非有限数值；PG 数值语法不接受 NaN/Infinity，该原因作为映射层防御检查保留 |
 | EO-011 | `NUMBER_OVERFLOW` | binary64 溢出或无法完成数值转换 |
@@ -167,7 +170,7 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 
 非整数正常舍入不报错；TBox 类型描述属性不映射为设备属性。数值原文不修改。原生 PG 多值属性按集合映射，无向边不生成反向基础事实并保持声明端点顺序。
 
-EO-025 的 `REDUNDANT_TYPE` 表示显式标注了可推导的祖先类型（包括 `Equipment`），定位到冗余标签。问题码 `BLANK_NAME` 表示设备名称为空或仅含空白，`RESERVED_EDGE_KEY` 表示使用了禁止用作边属性的 `relationship_id` 或 `space_id`，`MIXED_TYPES` 表示同键多值类型不一致。名称必填但未提供时报告 `MISSING_REQUIRED`。
+EO-025 的 `REDUNDANT_TYPE` 表示显式标注了可推导的祖先类型（包括 `Equipment`），定位到冗余标签。问题码 `BLANK_NAME` 表示设备名称为空或仅含空白，`RESERVED_EDGE_KEY` 表示使用了禁止用作边属性的 `relationship_id`，`MIXED_TYPES` 表示同键多值类型不一致。名称必填但未提供时报告 `MISSING_REQUIRED`。
 
 ## 回归检查
 

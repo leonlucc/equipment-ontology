@@ -76,8 +76,10 @@ relations:
         self.assertEqual(data['model']['name'], '液压启闭机')
         self.assertNotIn('H01', [n['id'] for n in data['abox']['nodes']])
         self.assertFalse(any('CONTAINS' in e['labels'] for e in data['abox']['edges']))
-        self.assertEqual({n['id'] for n in data['abox']['nodes']
-                          if v.property_values(n, 'space_id') == ['SP01']}, {'M01','P01','V01','T01'})
+        groups = {g['id']: g for g in data['abox']['groups']}
+        self.assertEqual(set(v.property_values(groups['SP01'], 'members')), {'M01','P01','V01','T01'})
+        self.assertEqual(data['tbox']['group_types']['SpaceGroup']['max_groups_per_equipment'], 1)
+        self.assertFalse(any(v.property_values(n, 'members') for n in data['abox']['nodes']))
         fluid = [e for e in data['abox']['edges'] if {e['a'], e['b']} == {'C01', 'V01'}]
         self.assertEqual([e['id'] for e in fluid], ['R009', 'R010'])
         self.assertEqual([v.property_values(e, 'port_a') for e in fluid], [['A'], ['B']])

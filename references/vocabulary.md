@@ -1,8 +1,8 @@
 # 设备本体词汇表
 
-## 空间归属
+## 设备分组
 
-保留节点标签 `Space` 表示物理空间，设备通过 `space_id` 引用空间。参见[空间归属属性](specification.md#315-空间归属属性)。
+可声明 `SpaceGroup` 表示直接物理空间、`SystemGroup` 表示功能系统、`MaintenanceGroup` 表示维护分组。类型和归属上限由模型声明，参见[分组类型声明](specification.md#213-分组类型声明)及[分组实例与成员](specification.md#314-分组实例与成员)。
 
 ## 参考设备类型
 

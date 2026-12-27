@@ -1,5 +1,12 @@
-version: "0.4.0"
+version: "0.5.0"
 name: 液压启闭机
+group_types:
+  SpaceGroup:
+    name: 物理空间
+    description: 设备直接所在的物理区域
+    max_groups_per_equipment: 1
+  SystemGroup: {name: 功能系统}
+  MaintenanceGroup: {name: 维护分组}
 types:
   Equipment:
     name: 设备

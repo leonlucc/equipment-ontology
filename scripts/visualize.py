@@ -119,11 +119,15 @@ def build_data(model, inputs, report, output_dir=None):
     if safe:
         graphs['abox'] = graph(inputs['abox.pg'].decode('utf-8'), 'abox.pg')
         abox = graphs['abox']
-        abox['spaces'] = [n for n in abox['nodes'] if n['labels'] == ['Space']]
-        abox['nodes'] = [n for n in abox['nodes'] if n['labels'] != ['Space']]
         text = inputs['tbox.yaml'].decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
         schema = validator.types_model.Model(text, validator.number, validator.NUM)
         graphs['tbox'] = type_graph(schema, text)
+        graphs['tbox']['group_types'] = schema.group_types
+        nodes = abox['nodes']
+        abox['groups'], abox['nodes'] = [], []
+        for node in nodes:
+            target = 'groups' if node['labels'][0] in schema.group_types else 'nodes'
+            abox[target].append(node)
         directory = output_dir or model / 'visualization'
         links = {name: model_link(model, directory, ref) for name, ref in schema.references.items()}
         for item in graphs['tbox']['nodes']:

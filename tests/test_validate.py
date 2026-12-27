@@ -90,34 +90,85 @@ class ValidatorTests(unittest.TestCase):
                 self.assertEqual(report['status'], 'failed')
                 self.assertIn(reason, [d['reason_code'] for d in report['diagnostics']])
 
-    def test_space_constraints(self):
-        base = 'A :Equipment\nB :Equipment\nS :Space name:"泵站"\n'
+    GROUPS = """
+group_types:
+  SpaceGroup: {name: 空间, max_groups_per_equipment: 1}
+  WorkGroup: {name: 作业}
+"""
+
+    def test_group_schema(self):
+        for spec in ['Group: {name: X}', 'Other: {name: X}', 'badGroup: {name: X}',
+                     'X_Group: {name: X}', 'XGroup: {}', 'XGroup: {name: " "}',
+                     'XGroup: {name: X, extends: [Group]}'] + [
+                         f'XGroup: {{name: X, max_groups_per_equipment: {limit}}}'
+                         for limit in ['0', '-1', '1.5', 'true', '"1"']]:
+            with self.subTest(spec=spec):
+                self.write(tbox=TBOX + 'group_types:\n  ' + spec)
+                self.diagnostic(self.report(), 'EO-022')
+        self.write(tbox=TBOX + '  MotorGroup: {name: X}\n')
+        self.diagnostic(self.report(), 'EO-022')
+
+    def test_group_constraints(self):
+        base = 'A :Equipment\nB :Equipment\nS :SpaceGroup name:"泵站" members:"A"\n'
         for extra, code in [
-            ('X :Space', 'INVALID_SPACE'),
-            ('X :Space name:"  "', 'INVALID_SPACE'),
-            ('X :Space :Equipment name:"X"', 'INVALID_SPACE'),
-            ('X :Space name:"X" binding_x:"p"', 'INVALID_SPACE'),
-            ('R: A -> S :LOCATED_IN', 'INVALID_ABOX_DECLARATION'),
-            ('R: A -> B :LOCATED_IN', 'INVALID_ABOX_DECLARATION'),
-            ('X :Equipment space_id:"B"', 'INVALID_SPACE_REFERENCE'),
-            ('X :Equipment space_id:"missing"', 'INVALID_SPACE_REFERENCE'),
-            ('X :Equipment space_id:""', 'INVALID_SPACE_REFERENCE'),
-            ('X :Equipment space_id:"S","S"', 'INVALID_SPACE_REFERENCE'),
-            ('X :Equipment space_id:42', 'INVALID_SPACE_REFERENCE'),
-            ('R: A -> S :CONTAINS', 'INVALID_SPACE_ENDPOINT'),
-            ('R: S -- B :FLUID', 'INVALID_SPACE_ENDPOINT'),
+            ('X :SpaceGroup', 'INVALID_GROUP'),
+            ('X :SpaceGroup name:"  "', 'INVALID_GROUP'),
+            ('X :WorkGroup name:"X","Y"', 'INVALID_GROUP'),
+            ('X :WorkGroup :Equipment name:"X"', 'INVALID_GROUP'),
+            ('X :SpaceGroup :WorkGroup name:"X"', 'INVALID_GROUP'),
+            ('X :Group :WorkGroup name:"X"', 'INVALID_GROUP'),
+            ('X :Group name:"X"', 'UNKNOWN_GROUP_TYPE'),
+            ('X :MissingGroup name:"X"', 'UNKNOWN_GROUP_TYPE'),
+            ('X :WorkGroup name:"X" binding_x:"p"', 'INVALID_GROUP'),
+            ('X :WorkGroup name:"X" members:"S"', 'INVALID_GROUP_MEMBER'),
+            ('X :WorkGroup name:"X" members:"missing"', 'INVALID_GROUP_MEMBER'),
+            ('X :WorkGroup name:"X" members:42', 'INVALID_GROUP_MEMBER'),
+            ('X :WorkGroup name:"X" members:"A","A"', 'DUPLICATE_GROUP_MEMBER'),
+            ('X :SpaceGroup name:"X" members:"A"', 'GROUP_LIMIT_EXCEEDED'),
+            ('R: A -> S :CONTAINS', 'INVALID_GROUP_ENDPOINT'),
+            ('R: S -- B :FLUID', 'INVALID_GROUP_ENDPOINT'),
         ]:
             with self.subTest(extra=extra):
-                self.write(abox=base + extra + '\n')
+                self.write(TBOX + self.GROUPS, base + extra + '\n')
                 self.assertEqual(self.diagnostic(self.report(), 'EO-010')['reason_code'], code)
+        self.write(TBOX + self.GROUPS, base + 'A :WorkGroup name:"X"\n')
+        self.diagnostic(self.report(), 'EO-004')
 
-    def test_reserved_space_reference(self):
-        self.write(tbox=TBOX.replace('text:', 'space_id:'))
-        self.diagnostic(self.report(), 'EO-022')
-        self.write(abox='A :Equipment space_id:"S" space_id:"S"\nS :Space name:"Room"\n')
-        self.diagnostic(self.report(), 'EO-009')
-        self.write(abox='A :Equipment\nB :Equipment\nR: A -- B :FLUID space_id:"S"\n')
-        self.assertEqual(self.diagnostic(self.report(), 'EO-025')['reason_code'], 'RESERVED_EDGE_KEY')
+    def test_group_limits_are_per_type_and_equipment(self):
+        schema = TBOX + self.GROUPS.replace('equipment: 1', 'equipment: 2')
+        base = ('A :Motor\nB :Equipment\n'
+                'S :SpaceGroup name:"S" members:"A","B"\n'
+                'T :SpaceGroup name:"T" members:"A"\n'
+                'U :SpaceGroup name:"U" members:"B"\n'
+                'W :WorkGroup name:"W" members:"A"\n')
+        self.write(schema, base)
+        self.assertFalse(any(d['id'] == 'EO-010' for d in self.report()['diagnostics']))
+        self.write(schema, base + 'V :SpaceGroup name:"V" members:"B"\n')
+        d = self.diagnostic(self.report(), 'EO-010')
+        self.assertEqual((d['reason_code'], d['object_id'], d['line']), ('GROUP_LIMIT_EXCEEDED', 'V', 7))
+
+    def test_legacy_membership_has_no_implicit_semantics(self):
+        self.write(abox='A :Equipment space_id:"S"\nS :Space name:"Room"\n')
+        report = self.report()
+        self.diagnostic(report, 'EO-015')
+        self.diagnostic(report, 'EO-025')
+
+    @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
+    def test_groups_are_direct_and_independent(self):
+        self.write(TBOX + self.GROUPS,
+                   'S :SpaceGroup members:"A" name:"泵站"\n'
+                   'W :WorkGroup name:"检修"\n    members:"A","B"\n'
+                   'X :WorkGroup name:"维护" members:"A"\nY :WorkGroup name:"待定"\n'
+                   'A :Motor\nB :Equipment\nR: A -> B :CONTAINS\n')
+        (self.root / 'tbox.dl').write_text(
+            '.output member_of\n.output group_instance\n.output group_type_of\n.output part_of\n')
+        report = v.validate(self.root)
+        self.assertEqual(report['status'], 'passed', report)
+        derived = report['derived']
+        self.assertEqual(sorted(derived['member_of']), [['A','S'], ['A','W'], ['A','X'], ['B','W']])
+        self.assertIn(['Y','待定'], derived['group_instance'])
+        self.assertIn(['Y','WorkGroup'], derived['group_type_of'])
+        self.assertEqual(derived['part_of'], [['B','A']])
 
     def test_no_public_location_output(self):
         (self.root / 'tbox.dl').write_text('.output located_in\n')
@@ -125,11 +176,11 @@ class ValidatorTests(unittest.TestCase):
 
     @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
     def test_membership_does_not_connect_equipment(self):
-        self.write(tbox=TBOX+'  Pump: {name: 泵, model_ref: ../pump}\n',
-                   abox='A :Pump space_id:"S"\nB :Equipment space_id:"S"\nS :Space name:"泵站"\n')
+        self.write(tbox=TBOX+'  Pump: {name: 泵, model_ref: ../pump}\n'+self.GROUPS,
+                   abox='A :Pump\nB :Equipment\nS :SpaceGroup name:"泵站" members:"A","B"\n')
         (self.root / 'tbox.dl').write_text(
             '.decl places(e:symbol,s:symbol)\n'
-            'places(E,S) :- equipment_property_string(E,"space_id",S), space(S,_).\n'
+            'places(E,S) :- member_of(E,S), group_type_of(S,"SpaceGroup"), group_instance(S,_).\n'
             '.output places\n.output connection\n.output part_of\n.output instance_of\n')
         report = v.validate(self.root)
         self.assertEqual(report['status'], 'passed', report)
