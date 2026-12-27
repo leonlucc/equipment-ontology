@@ -44,5 +44,5 @@ violation("INVALID_TYPE",X) :- has_type(X,T), !equipment_type(T).
 violation("CONTAINS_CYCLE",X) :- part_of(X,X).
 warning("MULTIPLE_PARENTS",X) :- direct_contains(P1,X), direct_contains(P2,X), P1 != P2.
 
-.output violation
-.output warning
+.output violation(rfc4180=true)
+.output warning(rfc4180=true)

@@ -12,7 +12,9 @@ TOKEN = re.compile(
 
 
 class Unsupported(ValueError):
-    pass
+    def __init__(self, message, pos=None):
+        super().__init__(message)
+        self.pos = pos
 
 
 def lex(source):
@@ -21,7 +23,7 @@ def lex(source):
     while cursor < len(source):
         match = TOKEN.match(source, cursor)
         if not match:
-            raise Unsupported('包含展示解析器未支持的字符。')
+            raise Unsupported(f'不支持的字符 {source[cursor]!r} (U+{ord(source[cursor]):04X})', cursor)
         if match.lastgroup not in ('space', 'comment'):
             tokens.append((match.group(), match.start(), match.end(), match.lastgroup))
         cursor = match.end()

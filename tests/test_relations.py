@@ -139,6 +139,16 @@ class Relations(unittest.TestCase):
             d, = self.check(model=bad)
             self.assertEqual(d['id'], 'EO-034')
 
+    def test_conflict_locates_both_attribute_declarations(self):
+        model = MODEL.replace('signal_id: {data_type: string', 'line_id: {data_type: number')
+        d, = self.check(model=model)
+        self.assertEqual(d['id'], 'EO-034')
+        self.assertIn('INTERLOCK.line_id', d['reason'])
+        self.assertIn('RELATIONSHIP.line_id', d['reason'])
+        positions = [(i, line.index('line_id') + 1) for i, line in enumerate(model.splitlines(), 1)
+                     if 'line_id:' in line]
+        self.assertEqual([(loc['line'], loc['column']) for loc in (d['related_location'], d)], positions)
+
     def test_builtin_rules(self):
         for label in ('DETECTION', 'CONTAINS'):
             model = MODEL.replace('INTERLOCK', label)

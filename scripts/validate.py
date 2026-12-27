@@ -502,6 +502,13 @@ def inspect_topology(rows, nodes, text, path, diags):
 def atom(value):
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, float):
+        # Soufflé 2.5 rejects exponents and subnormal literals. Scaling by
+        # 2**52 makes even the smallest subnormal normal without rounding.
+        if 0 < abs(value) < sys.float_info.min:
+            return f'({atom(math.ldexp(value, 52))} / 4503599627370496.0)'
+        literal = format(Decimal(repr(value)), 'f')
+        return literal if '.' in literal else literal + '.0'
     return repr(value)
 
 
@@ -570,8 +577,19 @@ def run_process(command, timeout, cwd):
         return process.returncode, stderr.read(8192).decode('utf-8', 'replace')
 
 
+def output_rows(work, name, arity):
+    with (work / f'{name}.csv').open(encoding='utf-8', newline='') as stream:
+        for row in csv.reader(stream, strict=True):
+            if arity == 0 and row == ['()']:
+                row = []
+            if len(row) != arity:
+                raise ValueError(f'Invalid {name} output: expected {arity} columns, got {len(row)}.')
+            # Soufflé 2.5 retains the escape before literal double quotes.
+            yield [cell.replace('\\"', '"') for cell in row]
+
+
 def evaluate(tbox, abox, engine, timeout, diags, program=None, derived=None):
-    rules, constraints, outputs = program or ('', {}, [])
+    rules, constraints, outputs = program or ('', {}, {})
     executable = shutil.which(engine)
     if not executable:
         emit(diags, 18, f'Soufflé executable {engine!r} was not found.')
@@ -596,28 +614,21 @@ def evaluate(tbox, abox, engine, timeout, diags, program=None, derived=None):
                 return False, []
             results = []
             for name in ('violation', 'warning'):
-                with (work / f'{name}.csv').open(encoding='utf-8', newline='') as stream:
-                    for fields in csv.reader(stream, delimiter='\t', quoting=csv.QUOTE_NONE):
-                        if len(fields) != 2:
-                            raise ValueError(f'Invalid {name} output row.')
-                        constraint, obj = fields
-                        index = next((i for i in range(12, 18) if CATALOG[i - 1][0] == constraint), None)
-                        if index is None and constraints.get(constraint) == name:
-                            results.append((29, obj, constraint, name))
-                            continue
-                        if index is None or (name == 'warning') != (index == 17):
-                            raise ValueError(f'Unexpected constraint {constraint!r}.')
-                        results.append((index, obj, constraint, name))
-            tables = {}
-            for name in outputs:
-                with (work / f'{name}.csv').open(encoding='utf-8', newline='') as stream:
-                    tables[name] = list(csv.reader(stream, delimiter='\t', quoting=csv.QUOTE_NONE))
+                for constraint, obj in output_rows(work, name, 2):
+                    index = next((i for i in range(12, 18) if CATALOG[i - 1][0] == constraint), None)
+                    if index is None and constraints.get(constraint) == name:
+                        results.append((29, obj, constraint, name))
+                        continue
+                    if index is None or (name == 'warning') != (index == 17):
+                        raise ValueError(f'Unexpected constraint {constraint!r}.')
+                    results.append((index, obj, constraint, name))
+            tables = {name: list(output_rows(work, name, arity)) for name, arity in outputs.items()}
             if derived is not None:
                 derived.update(tables)
             return True, sorted(set(results))
         except subprocess.TimeoutExpired:
             emit(diags, 20, f'Rule engine exceeded the {timeout:g}-second time limit.')
-        except (OSError, ValueError, UnicodeError) as exc:
+        except (OSError, ValueError, csv.Error) as exc:
             emit(diags, 19, f'Rule engine output or execution failed: {exc}')
         return False, []
 
@@ -653,13 +664,22 @@ def validate(model, engine='souffle', timeout=30):
     domain_path = model / 'tbox.dl'
     present = os.path.lexists(domain_path)
     program, derived, limitations = None, {}, []
-    tt, tbox = '', None
+    tt, tbox, model_version = '', None, None
     try:
         tt = yaml_path.read_text(encoding='utf-8')
         tbox = types_model.Model(tt, number, NUM)
+        model_version = tbox.version
     except types_model.Invalid as exc:
         emit(diags, exc.code, str(exc), yaml_path, tt, exc.pos, exc.obj,
              str(exc) if exc.code == 11 else None)
+        if exc.related_pos is not None:
+            pos = exc.related_pos
+            diags[-1]['related_location'] = dict(file=str(yaml_path), line=source_line(tt, pos),
+                                                 column=pos - tt.rfind('\n', 0, pos))
+        try:
+            model_version = types_model.parse(tt, number, NUM, version_only=True)
+        except (OSError, ValueError, RecursionError):
+            pass  # Preserve the original diagnostic if version recovery fails.
     except UnicodeError as exc:
         emit(diags, 2, str(exc), yaml_path)
     except OSError as exc:
@@ -679,14 +699,18 @@ def validate(model, engine='souffle', timeout=30):
             checks['topology'] = 'completed'
     if present:
         checks['domain_rules'] = 'not_run'
+        source = ''
         try:
-            program = domain.prepare(domain_path.read_text(encoding='utf-8'),
+            source = domain_path.read_text(encoding='utf-8')
+            program = domain.prepare(source,
                                      (ROOT / 'assets/core.dl').read_text(encoding='utf-8'),
                                      {entry[0] for entry in CATALOG[11:17]})
         except (UnicodeError, OSError, ValueError, RecursionError) as exc:
             checks['domain_rules'] = 'not_supported'
-            emit(diags, 28, str(exc), domain_path)
-            limitations.append(f'Domain rules were not checked or executed: {exc}')
+            emit(diags, 28, str(exc), domain_path, source, getattr(exc, 'pos', None))
+            diagnostic = diags[-1]
+            location = f"tbox.dl:{diagnostic['line']}:{diagnostic['column']}: " if diagnostic['line'] else ''
+            limitations.append(f'Domain rules were not checked or executed: {location}{exc}')
     if tbox is not None and abox is not None:
         def issue(n, reason, pos, obj, sub=None):
             emit(diags, n, f'{sub}: {reason}' if sub else reason, abox_path, at, pos, obj, sub)
@@ -722,7 +746,6 @@ def validate(model, engine='souffle', timeout=30):
                 diags[-1]['object_kind'] = object_kind
             if n == 29:
                 diags[-1].update(constraint_id=constraint, severity='warning' if kind == 'warning' else 'error')
-    model_version = tbox.version if tbox is not None else None
     if tbox is not None and model_version is None:
         emit(diags, 33, 'Add a top-level version string to tbox.yaml.', yaml_path)
     incomplete = bool(limitations) or any(d['id'] in ('EO-001', 'EO-002', 'EO-018', 'EO-019', 'EO-020', 'EO-027') for d in diags)
@@ -751,6 +774,9 @@ def main():
         print('Skill version: ' + (report['skill_version'] or 'unavailable'))
         for d in report['diagnostics']:
             print(f"{d['id']} {d['severity']} {d['file'] or '-'}:{d['line'] or '-'}:{d['column'] or '-'} {d['message']} {d['reason']}")
+            if 'related_location' in d:
+                related = d['related_location']
+                print(f"  Related: {related['file']}:{related['line']}:{related['column']}")
         print('Checks: ' + json.dumps(report['checks']))
         for limitation in report['limitations']:
             print(limitation)

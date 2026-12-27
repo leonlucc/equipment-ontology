@@ -315,17 +315,17 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.assertEqual([d['id'] for d in report['diagnostics']], ['EO-006'])
 
     def test_public_rules_and_warning(self):
-        rows = ''.join(f'{v.CATALOG[i-1][0]}\tM\n' for i in range(12, 17))
-        report = self.engine_report(violations=rows, warnings='MULTIPLE_PARENTS\tM\n')
+        rows = ''.join(f'{v.CATALOG[i-1][0]},M\n' for i in range(12, 17))
+        report = self.engine_report(violations=rows, warnings='MULTIPLE_PARENTS,M\n')
         for i in range(12, 18):
             self.diagnostic(report, f'EO-{i:03}')
         self.assertEqual(report['status'], 'failed')
-        warning = self.engine_report(warnings='MULTIPLE_PARENTS\tM\n')
+        warning = self.engine_report(warnings='MULTIPLE_PARENTS,M\n')
         self.assertEqual(warning['status'], 'passed')
         self.assertEqual(warning['diagnostics'][0]['severity'], 'warning')
 
     def test_engine_malformed_output_discards_partial_results(self):
-        report = self.engine_report(violations='TYPE_CYCLE\tM\nBAD\n')
+        report = self.engine_report(violations='TYPE_CYCLE,M\nBAD\n')
         self.assertEqual([d['id'] for d in report['diagnostics']], ['EO-019'])
         self.assertEqual(report['status'], 'incomplete')
 
@@ -335,6 +335,60 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.assertEqual(report['status'], 'incomplete')
         self.assertEqual(report['checks']['domain_rules'], 'not_supported')
         self.assertTrue(report['limitations'])
+
+    def test_domain_diagnostics_locate_unsupported_input(self):
+        for clause, column, feature in [('  # [VERIFY]', 3, 'U+0023'),
+                                        ('.input equipment', 1, '.input equipment'),
+                                        ('mine(X) :- missing(X).', 12, 'missing')]:
+            with self.subTest(clause=clause):
+                (self.root / 'tbox.dl').write_text('.decl mine(x:symbol)\n' + clause)
+                report = self.report()
+                d = self.diagnostic(report, 'EO-028')
+                self.assertEqual((d['line'], d['column']), (2, column))
+                self.assertIn(feature, d['reason'])
+                self.assertIn(f'tbox.dl:2:{column}', report['limitations'][0])
+                self.assertEqual(report['checks']['public_rules'], 'not_run')
+
+    def test_derived_output_rejects_wrong_arity(self):
+        (self.root / 'tbox.dl').write_text('.output instance_of\n')
+        fake = self.fake_process(warnings='MULTIPLE_PARENTS,M\n')
+
+        def malformed(command, timeout, cwd):
+            (cwd / 'instance_of.csv').write_text('"M","Motor"\n"missing type"\n')
+            return fake(command, timeout, cwd)
+
+        with patch.object(v.shutil, 'which', return_value='/fake/souffle'), \
+                patch.object(v, 'run_process', side_effect=malformed):
+            report = self.report()
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertEqual(report['derived'], {})
+        self.assertEqual([d['id'] for d in report['diagnostics']], ['EO-019'])
+
+    @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
+    def test_real_numeric_literals_round_trip(self):
+        values = ['0.0000001', '-1e-7', '1e20', '1.0000000000000002', '5e-324',
+                  '-5e-324', '2.225073858507201e-308', '2.2250738585072014e-308',
+                  str(int(sys.float_info.max))]
+        self.write(abox=''.join(f'N{i} :Motor value:{x}\n' for i, x in enumerate(values)))
+        (self.root / 'tbox.dl').write_text('.decl nums(id:symbol,v:float)\n'
+                                         'nums(X,V) :- equipment_property_number(X,"value",V).\n'
+                                         '.output nums\n')
+        report = v.validate(self.root)
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertEqual({key: float(x) for key, x in report['derived']['nums']},
+                         {f'N{i}': float(x) for i, x in enumerate(values)})
+
+    @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
+    def test_real_output_preserves_string_boundaries(self):
+        values = ['a\tb', 'a\nb', 'c\r\nd', '', 'a,"b"', 'a\\nb', 'a\\"b']
+        self.write(abox=''.join(f'N{i} :Motor text:{json.dumps(x)}\n' for i, x in enumerate(values)))
+        (self.root / 'tbox.dl').write_text('.decl texts(v:symbol)\n'
+                                         'texts(V) :- equipment_property_string(_,"text",V).\n'
+                                         'warning("CHECK",V) :- texts(V).\n.output texts\n')
+        report = v.validate(self.root)
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertCountEqual(report['derived']['texts'], [[s] for s in values])
+        self.assertCountEqual([d['object_id'] for d in report['diagnostics'] if d['id'] == 'EO-029'], values)
 
     def test_engine_runtime_failure_and_timeout(self):
         for behavior, code in [(OSError('cannot launch'), 'EO-019'),
@@ -377,6 +431,18 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.assertIsNone(report['skill_version'])
         self.assertEqual(self.diagnostic(report, 'EO-027')['file'], str(skill))
 
+    def test_model_version_survives_unrelated_errors(self):
+        for extra, expected in [('    extends: [Missing]\n', '0.1.0'),
+                                ('unknown: true\n', '0.1.0'),
+                                ('name: null\n', '0.1.0'),
+                                ('version: "2.0.0"\n', None),
+                                ('name: [\n', None)]:
+            with self.subTest(extra=extra):
+                self.write(tbox=TBOX + extra)
+                report = self.report()
+                self.assertEqual(report['status'], 'failed')
+                self.assertEqual(report['model_version'], expected)
+
     def test_model_version(self):
         self.assertEqual(self.report()['model_version'], '0.1.0')
         legacy = TBOX.split('\n', 1)[1]
@@ -388,7 +454,9 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         for invalid in ('1.0', '"01.0.0"', '"v1.2.3"', '"1.2.3\\n"'):
             with self.subTest(version=invalid):
                 self.write(tbox=legacy + f'version: {invalid}\n')
-                self.diagnostic(self.report(), 'EO-022')
+                report = self.report()
+                self.diagnostic(report, 'EO-022')
+                self.assertIsNone(report['model_version'])
 
     @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
     def test_real_souffle_public_rules(self):

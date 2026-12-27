@@ -84,15 +84,15 @@ python3 scripts/validate.py /path/to/model --engine /path/to/souffle --timeout 3
 
 工具状态仅表示形式化检查结果。按[符合性判定](specification.md#44-符合性判定)结合人工核查验收。已确认违规时，即使其他检查未完成，模型仍不符合。无已知违规但多父组成尚未核实时，模型待判定。
 
-JSON 报告的 `model_version` 和文本报告的 `Model version` 取自 `tbox.yaml` 顶层的 `version`。缺失时报告 EO-033，格式错误报告 EO-022。无法取得版本时分别输出 `null` 和 `unavailable`。
+JSON 报告的 `model_version` 和文本报告的 `Model version` 取自 `tbox.yaml` 顶层的 `version`。缺失时报告 EO-033，格式错误报告 EO-022。已确认的版本不因其他字段的结构错误或继承冲突而丢弃。无法取得唯一有效的版本时分别输出 `null` 和 `unavailable`。
 
 JSON 报告的 `skill_version` 及文本报告的 `Skill version` 取自 `SKILL.md` 的 `metadata.version`。无法读取技能版本时报告 EO-027。复核时应使用同一技能发布版本。
 
 `checks` 记录结构、映射、公共规则和领域规则阶段。`completed` 表示检查已执行，不表示无错误；未执行为 `not_run`，公共规则执行失败为 `failed`。
 
-校验器支持无函数、无新值生成的领域规则子集。可用 `.decl` 声明标量谓词，使用合取、分层否定、比较和正向递归，并用普通 `.output` 输出派生谓词。规则头、规则体和 `.output` 均可引用文件中后续声明的谓词。每个自定义谓词须声明且仅声明一次，不得重定义公共谓词。引擎统一执行公共和领域规则，输出表保存在 JSON 的 `derived` 字段中，单元格为字符串。
+校验器支持无函数、无新值生成的领域规则子集。可用 `.decl` 声明标量谓词，使用合取、分层否定、比较和正向递归，并用普通 `.output` 输出派生谓词。规则头、规则体和 `.output` 均可引用文件中后续声明的谓词。每个自定义谓词须声明且仅声明一次，不得重定义公共谓词。引擎统一执行公共和领域规则，输出表保存在 JSON 的 `derived` 字段中，单元格为字符串。校验工具使用 RFC 4180 引号规则读取诊断和派生表，保留字符串中的逗号、制表符、引号及换行。输出列数与谓词签名不符时报告 EO-019，丢弃本次求值的全部结果。
 
-复合类型、算术生成、析取、转义字符串、自定义 I/O 等当前不执行。无法确认规则合规时返回 `incomplete`，在 `limitations` 和 EO-028 中说明受阻原因，不执行部分程序。无领域文件时为 `not_applicable`。
+复合类型、算术生成、析取、转义字符串、自定义 I/O 等当前不执行。无法确认规则合规时返回 `incomplete`，在 `limitations` 和 EO-028 中说明受阻原因，能定位时给出文件、行列和相关字符或规则特性，不执行部分程序。无领域文件时为 `not_applicable`。
 
 POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 256 MiB。未限制进程总内存和所有文件的合计大小。外部测点、操作执行、单位换算及工程语义需要另行核查。
 
@@ -145,7 +145,7 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 
 ## 关系校验
 
-[关系类型声明](specification.md#212-关系类型声明)缺少根类型、声明 `extends` 或根类型带方向或端点均报 EO-022。继承属性冲突报 EO-034。直接使用 `RELATIONSHIP` 作边标签报 EO-036（`ABSTRACT_RELATION`）。缺失端点先报 EO-006，端点类型未定义先报 EO-015，跳过该边的声明匹配。EO-035 的 `UNKNOWN_RELATION` 指向标签，EO-036 的 `INVALID_RELATION_DIRECTION` 和 `INVALID_RELATION_ENDPOINTS` 指向边起点。属性违规沿用 EO-025，未声明属性（`UNDECLARED_ATTRIBUTE`）定位到属性键，缺失必填项定位到边，值错误定位到对应值。以上关系实例诊断包含边 ID 和 `object_kind: edge`。
+[关系类型声明](specification.md#212-关系类型声明)缺少根类型、声明 `extends` 或根类型带方向或端点均报 EO-022。继承属性冲突报 EO-034，主位置指向具体关系的属性，`related_location` 的 `file`、`line`、`column` 指向 `RELATIONSHIP` 中的同名属性。直接使用 `RELATIONSHIP` 作边标签报 EO-036（`ABSTRACT_RELATION`）。缺失端点先报 EO-006，端点类型未定义先报 EO-015，跳过该边的声明匹配。EO-035 的 `UNKNOWN_RELATION` 指向标签，EO-036 的 `INVALID_RELATION_DIRECTION` 和 `INVALID_RELATION_ENDPOINTS` 指向边起点。属性违规沿用 EO-025，未声明属性（`UNDECLARED_ATTRIBUTE`）定位到属性键，缺失必填项定位到边，值错误定位到对应值。以上关系实例诊断包含边 ID 和 `object_kind: edge`。
 
 方向和类型匹配不能验证真实工程接口。检测设备是否另接电气或通信线路仍需人工核查或领域规则。
 

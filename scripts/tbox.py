@@ -19,9 +19,10 @@ class Invalid(ValueError):
     def __init__(self, reason, pos=0, obj=None, code=21):
         super().__init__(reason)
         self.pos, self.obj, self.code = pos, obj, code
+        self.related_pos = None
 
 
-def parse(text, number, numeric):
+def parse(text, number, numeric, *, version_only=False):
     import yaml
     from jsonschema import Draft202012Validator
 
@@ -71,12 +72,24 @@ def parse(text, number, numeric):
         root = yaml.compose(text, Loader=Loader)
         if root is None:
             raise Invalid('空 YAML 文档')
-        data = decode(root, ())
+        if version_only:
+            # Only trust a unique top-level scalar in a fully composed document.
+            if not isinstance(root, yaml.MappingNode):
+                return None
+            versions = [v for k, v in root.value if isinstance(k, yaml.ScalarNode) and k.value == 'version']
+            if len(versions) != 1 or not isinstance(versions[0], yaml.ScalarNode):
+                return None
+            data = versions[0].value
+        else:
+            data = decode(root, ())
     except yaml.YAMLError as exc:
         mark = getattr(exc, 'problem_mark', None)
         raise Invalid(str(exc), mark.index if mark else 0) from exc
     schema = Path(__file__).resolve().parents[1] / 'assets/tbox.schema.json'
-    validator = Draft202012Validator(json.loads(schema.read_text(encoding='utf-8')))
+    definition = json.loads(schema.read_text(encoding='utf-8'))
+    if version_only:
+        return data if Draft202012Validator(definition['properties']['version']).is_valid(data) else None
+    validator = Draft202012Validator(definition)
     error = next(validator.iter_errors(data), None)
     if error:
         path = tuple(error.absolute_path)
@@ -297,7 +310,11 @@ class Model:
                 constraints = combine_values(fields)
             except ValueError as exc:
                 pos = self.marks['relations', label, 'attributes', key]
-                raise Invalid(f'{label}.{key}: {exc}', pos, label, 34) from exc
+                origin = f' 与 RELATIONSHIP.{key}' if parent else ''
+                error = Invalid(f'{label}.{key}{origin}: {exc}', pos, label, 34)
+                if parent:
+                    error.related_pos = self.marks['relations', 'RELATIONSHIP', 'attributes', key]
+                raise error from exc
             attrs[key] = {**parent, **field, **constraints}
         return attrs
 
