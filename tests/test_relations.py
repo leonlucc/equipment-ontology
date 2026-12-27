@@ -62,6 +62,20 @@ class Relations(unittest.TestCase):
             d, = self.check(model=MODEL + f'relation_policy: {mode}\n')
             self.assertEqual(d['id'], 'EO-022')
 
+    def test_endpoint_duplicates_compare_ordered_lists(self):
+        first = '{a: [Controller, Pump], b: [Actuator]}'
+        for second, expected in [
+            ('{b: [Actuator], a: [Controller, Pump]}', ['EO-022']),
+            ('{a: [Pump, Controller], b: [Actuator]}', []),
+            ('{a: [Actuator], b: [Controller, Pump]}', []),
+        ]:
+            with self.subTest(second=second):
+                model = MODEL + f"""  FLUID:
+    direction: undirected
+    endpoints: [{first}, {second}]
+"""
+                self.assertEqual([d['id'] for d in self.check(model=model)], expected)
+
     def test_definition_errors(self):
         for old, new, code in [
             ('INTERLOCK', 'bad', 22),

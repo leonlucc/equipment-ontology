@@ -182,6 +182,13 @@ relations:
         for name in ('fully_open', 'operating_mode'):
             self.assertEqual(variables[name]['role'], 'status')
 
+    def test_binding_without_role_or_template(self):
+        self.yaml.write_text('version: "0.1.0"\n' + self.base)
+        self.pg.write_text('x :Child name:"X" binding_actual:"Free.Tag"')
+        self.assertEqual([d['id'] for d in self.report()['diagnostics']], ['EO-018'])
+        self.pg.write_text('x :Child name:"X" binding_actual:"  "')
+        self.expect('INVALID_BINDING')
+
     def test_role_and_template_inheritance(self):
         source = self.base.replace('types:', 'binding_template: "plc.{id}.{variable}"\ntypes:', 1)
         source = source.replace('actual: {data_type: number, unit: rpm}',

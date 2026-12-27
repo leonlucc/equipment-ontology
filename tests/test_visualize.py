@@ -239,9 +239,14 @@ relations:
 
     def test_verify_comments_are_review_notes_not_facts(self):
         self.write('# [VERIFY] 需要复核设备名称\nM :Motor name:"电动机"\n')
+        yaml = self.path / 'tbox.yaml'
+        yaml.write_text('# [VERIFY] 核实电机类型\n' + yaml.read_text())
+        (self.path / 'tbox.dl').write_text('// [VERIFY] 核实电机约束的适用范围\n')
         _, data = self.generate()
         self.assertEqual(data['counts']['equipment'], 1)
-        self.assertEqual(data['review_notes'][0]['line'], 1)
+        self.assertEqual(data['validation']['limitations'], [])
+        self.assertCountEqual([(n['file'], n['line']) for n in data['review_notes']],
+                              [('abox.pg', 1), ('tbox.yaml', 1), ('tbox.dl', 1)])
 
 
 class RuleDisplayTests(unittest.TestCase):
