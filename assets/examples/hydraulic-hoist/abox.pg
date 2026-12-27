@@ -1,16 +1,16 @@
 # 教学示例，设备参数及测点标识仅用于演示。
 # 整机设计参数：额定启门力 500 kN，启门高度 4 m。H01 仅为控制器外部测点路径的一部分。
-M01 :Equipment :Motor name:"电动机" rated_power:30 space_id:"SP01"
-P01 :Equipment :Pump name:"液压泵" rated_pressure:16 rated_flow:80 space_id:"SP01"
+M01 :Motor name:"电动机" rated_power:30 space_id:"SP01"
+P01 :Pump name:"液压泵" rated_pressure:16 rated_flow:80 space_id:"SP01"
     binding_outlet_pressure:"K01.P01.pressure" source_ref:"设备清册:第3页","技术手册:第12页"
-V01 :Equipment :Valve name:"电磁换向阀" space_id:"SP01"
-C01 :Equipment :HydraulicCylinder name:"液压缸" stroke:4000
-K01 :Equipment :Controller name:"控制器"
+V01 :Valve name:"电磁换向阀" space_id:"SP01"
+C01 :HydraulicCylinder name:"液压缸" stroke:4000
+K01 :Controller name:"控制器"
     binding_opening_setpoint:"K01.H01.open_sp" binding_opening_actual:"K01.H01.open_pv"
     binding_fault_alarm:"K01.H01.fault"
-S01 :Equipment :LinearPositionSensor name:"液压缸行程传感器"
+S01 :LinearPositionSensor name:"液压缸行程传感器"
     binding_position_actual:"K01.S01.stroke_pv"
-T01 :Equipment :HydraulicTank name:"液压油箱" space_id:"SP01"
+T01 :HydraulicTank name:"液压油箱" space_id:"SP01"
 
 R007: M01 -- P01 :MECHANICAL connection_type:"shaft"
 # 油箱供油，泵经换向阀驱动油缸，换向阀经 T 口回油。

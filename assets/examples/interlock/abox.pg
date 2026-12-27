@@ -1,4 +1,4 @@
 # 教学案例，设备、接口和图号均为虚构。
-K01 :Equipment :Controller name:"联锁控制器"
-C01 :Equipment :HydraulicCylinder name:"液压缸"
+K01 :Controller name:"联锁控制器"
+C01 :HydraulicCylinder name:"液压缸"
 R018: K01 -> C01 :INTERLOCK signal_id:"IL-001" source_ref:"联锁图01"

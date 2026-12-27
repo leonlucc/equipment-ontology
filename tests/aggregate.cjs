@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const {groups,project}=require('../assets/topology/aggregate.js');
 function graph(pairs){
   const edges=pairs.split(' ').map(([a,b],i)=>({a,b,id:'e'+i,labels:['FLUID'],directed:false}));
-  const nodes=[...new Set(edges.flatMap(e=>[e.a,e.b]))].map(id=>({id,labels:['Equipment',/[xyz]/.test(id)?'Pipe':'Valve']}));
+  const nodes=[...new Set(edges.flatMap(e=>[e.a,e.b]))].map(id=>({id,labels:[/[xyz]/.test(id)?'Pipe':'Valve']}));
   return {nodes,edges};
 }
 const chain=graph('xa ab bc cy');
@@ -26,7 +26,7 @@ assert.deepEqual(groups(graph('xa ax xb bx'),'并联'),[]);
 parallel.edges[0].directed=true;
 assert.deepEqual(groups(parallel,'并联'),[['b','c']]);
 const composition = {a:'root',b:'a',id:'contains',labels:['CONTAINS'],directed:true};
-chain.nodes.push({id:'root',labels:['Equipment','Assembly']});
+chain.nodes.push({id:'root',labels:['Assembly']});
 chain.edges.push(composition);
 assert.deepEqual(groups(chain,'串联'),[['a','b','c']]);
 const combined = project(chain,'串联',new Set(),t=>t);

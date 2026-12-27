@@ -39,7 +39,7 @@ class ValidatorTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.write()
 
-    def write(self, tbox=TBOX, abox='M :Equipment :Motor\n'):
+    def write(self, tbox=TBOX, abox='M :Motor\n'):
         (self.root / 'tbox.yaml').write_text(tbox, encoding='utf-8')
         (self.root / 'abox.pg').write_text(abox, encoding='utf-8')
 
@@ -76,7 +76,9 @@ class ValidatorTests(unittest.TestCase):
     def test_structure_reasons(self):
         cases = [
             ('M :EquipmentType\n', 'INVALID_ABOX_DECLARATION'),
-            ('M :Motor\n', 'MISSING_EQUIPMENT_LABEL'),
+            ('M\n', 'MISSING_TYPE_LABEL'),
+            ('M :Equipment :Motor\n', 'REDUNDANT_TYPE'),
+            ('M :Motor :Equipment\n', 'REDUNDANT_TYPE'),
             ('M :Equipment\nR: M -- M\n', 'INVALID_RELATION_LABEL_COUNT'),
             ('M :Equipment\nR: M -- M :CONTAINS\n', 'INVALID_RELATION_DIRECTION'),
             ('M :Equipment\nR: M -> M :IS_A\n', 'INVALID_ABOX_DECLARATION'),
@@ -84,7 +86,9 @@ class ValidatorTests(unittest.TestCase):
         for abox, reason in cases:
             with self.subTest(reason=reason):
                 self.write(abox=abox)
-                self.assertIn(reason, [d['reason_code'] for d in self.report()['diagnostics']])
+                report = self.report()
+                self.assertEqual(report['status'], 'failed')
+                self.assertIn(reason, [d['reason_code'] for d in report['diagnostics']])
 
     def test_space_constraints(self):
         base = 'A :Equipment\nB :Equipment\nS :Space name:"泵站"\n'
@@ -122,7 +126,7 @@ class ValidatorTests(unittest.TestCase):
     @unittest.skipUnless(v.shutil.which('souffle'), 'Soufflé is not installed')
     def test_membership_does_not_connect_equipment(self):
         self.write(tbox=TBOX+'  Pump: {name: 泵, model_ref: ../pump}\n',
-                   abox='A :Equipment :Pump space_id:"S"\nB :Equipment space_id:"S"\nS :Space name:"泵站"\n')
+                   abox='A :Pump space_id:"S"\nB :Equipment space_id:"S"\nS :Space name:"泵站"\n')
         (self.root / 'tbox.dl').write_text(
             '.decl places(e:symbol,s:symbol)\n'
             'places(E,S) :- equipment_property_string(E,"space_id",S), space(S,_).\n'
@@ -327,7 +331,7 @@ R:: "node id" -- "node id" :FLUID "a:b":false
         self.assertEqual(v.validate(self.root)['status'], 'passed')
         self.write(tbox=TBOX + '    extends: [Motor]\n')
         self.diagnostic(v.validate(self.root), 'EO-013')
-        self.write(abox='M :Equipment :Unknown\n')
+        self.write(abox='M :Unknown\n')
         self.diagnostic(v.validate(self.root), 'EO-015')
         self.write(abox='M :Equipment\nR: M -> M :CONTAINS\n')
         self.diagnostic(v.validate(self.root), 'EO-016')

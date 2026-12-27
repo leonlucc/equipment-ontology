@@ -334,14 +334,16 @@ class Model:
                 continue
             if any(t == 'Space' for t, _ in row['labels']):
                 continue  # Fixed space fields are checked by inspect_abox.
-            labels = [t for t, _ in row['labels'] if t != 'Equipment'] or ['Equipment']
+            labels = [t for t, _ in row['labels']]
+            if not labels:
+                continue  # Missing labels are reported by inspect_abox.
             unknown = set(labels) - self.types.keys()
             if unknown:
                 issue(15, ', '.join(sorted(unknown)), row['pos'], obj)
                 continue
-            for t in labels:
+            for t, pos in row['labels']:
                 if any(t != u and t in self.lineage[u] for u in labels):
-                    issue(25, t, row['pos'], obj, 'REDUNDANT_TYPE')
+                    issue(25, t, pos, obj, 'REDUNDANT_TYPE')
             try:
                 effective = self.resolve(labels)
             except ValueError as exc:

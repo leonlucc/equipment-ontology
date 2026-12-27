@@ -40,7 +40,7 @@ class ViewerTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name)
-        self.write('M :Equipment :Motor name:"电动机"\nP :Equipment :Motor name:"泵"\n'
+        self.write('M :Motor name:"电动机"\nP :Motor name:"泵"\n'
                    'E: M -- P :FLUID port_a:"A" port_b:"B"\n')
 
     def write(self, abox):
@@ -140,7 +140,7 @@ relations:
         self.assertIn('3.35.1', html)
 
     def test_node_edge_and_scope_namespaces_never_collide(self):
-        self.write('Equipment :Equipment :Motor\nEquipment: Equipment -- Equipment :FLUID\n')
+        self.write('Equipment :Motor\nEquipment: Equipment -- Equipment :FLUID\n')
         _, data = self.generate()
         keys = [item['key'] for scope in ['abox', 'tbox'] for kind in ['nodes', 'edges'] for item in data[scope][kind]]
         self.assertEqual(len(keys), len(set(keys)))
@@ -150,7 +150,7 @@ relations:
         self.assertEqual(data['abox']['nodes'][0]['key'], endpoint_key)
 
     def test_raw_numeric_boolean_and_multivalue_fidelity(self):
-        self.write('M :Equipment :Motor raw:9007199254740993 precise:1.2300 enabled:true values:"A","B"\n')
+        self.write('M :Motor raw:9007199254740993 precise:1.2300 enabled:true values:"A","B"\n')
         _, data = self.generate()
         n = data['abox']['nodes'][0]
         self.assertEqual(v.property_values(n, 'raw'), ['9007199254740993'])
@@ -161,7 +161,7 @@ relations:
 
     def test_hostile_text_cannot_end_embedded_script_or_expand_template(self):
         value = '</script><script>alert(1)</script>&@@APP@@\u2028'
-        self.write('M :Equipment :Motor name:' + json.dumps(value, ensure_ascii=False) + '\n')
+        self.write('M :Motor name:' + json.dumps(value, ensure_ascii=False) + '\n')
         output, _ = self.generate()
         reader = ScriptReader()
         reader.feed(output.read_text())
@@ -230,7 +230,7 @@ relations:
             self.assertEqual(v.main([str(self.path), '--output', str(self.path / 'abox.pg')]), 3)
 
     def test_verify_comments_are_review_notes_not_facts(self):
-        self.write('# [VERIFY] 需要复核设备名称\nM :Equipment :Motor name:"电动机"\n')
+        self.write('# [VERIFY] 需要复核设备名称\nM :Motor name:"电动机"\n')
         _, data = self.generate()
         self.assertEqual(data['counts']['equipment'], 1)
         self.assertEqual(data['review_notes'][0]['line'], 1)

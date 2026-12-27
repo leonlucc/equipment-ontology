@@ -154,7 +154,7 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 | 编号 | reason_code | 触发条件 |
 |---|---|---|
 | EO-010 | `INVALID_ABOX_DECLARATION` | ABox 声明 EquipmentType 节点、IS_A 或已废弃的 LOCATED_IN 关系 |
-| EO-010 | `MISSING_EQUIPMENT_LABEL` | ABox 节点缺少 Equipment |
+| EO-010 | `MISSING_TYPE_LABEL` | 设备节点未标注任何类型 |
 | EO-010 | `INVALID_RELATION_LABEL_COUNT` | 关系语义标签数量不为 1 |
 | EO-010 | `INVALID_RELATION_DIRECTION` | CONTAINS 或 DETECTION 使用无向边 |
 | EO-010 | `INVALID_SPACE` | 空间混用标签、含额外属性或缺少有效的单值名称 |
@@ -167,7 +167,7 @@ POSIX 下引擎单个输出文件上限为 16 MiB，Linux 另限制数据段为 
 
 非整数正常舍入不报错；TBox 类型描述属性不映射为设备属性。数值原文不修改。原生 PG 多值属性按集合映射，无向边不生成反向基础事实并保持声明端点顺序。
 
-EO-025 的 `BLANK_NAME` 表示设备名称为空或仅含空白，`RESERVED_EDGE_KEY` 表示使用了禁止用作边属性的 `relationship_id` 或 `space_id`，`MIXED_TYPES` 表示同键多值类型不一致。名称必填但未提供时报告 `MISSING_REQUIRED`。
+EO-025 的 `REDUNDANT_TYPE` 表示显式标注了可推导的祖先类型（包括 `Equipment`），定位到冗余标签。问题码 `BLANK_NAME` 表示设备名称为空或仅含空白，`RESERVED_EDGE_KEY` 表示使用了禁止用作边属性的 `relationship_id` 或 `space_id`，`MIXED_TYPES` 表示同键多值类型不一致。名称必填但未提供时报告 `MISSING_REQUIRED`。
 
 ## 回归检查
 

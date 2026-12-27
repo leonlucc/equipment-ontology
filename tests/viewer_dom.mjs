@@ -234,7 +234,7 @@ try {
   assert.equal($('#object-tools button'),null);
   assert.equal($('.related-devices').textContent,'暂无直接关联的设备');
   all('[data-kind="type"]').find(b=>b.textContent.includes('Equipment')).click();
-  assert.equal(all('.related-devices button').length,8);
+  assert.deepEqual(all('.related-devices button').map(b=>b.textContent),['testAssembly']);
   const types=instances[1];assert.equal(types.nodes().length,10);assert.equal(types.edges().length,9);assert.ok(types.nodes().every(n=>n.width()===230));
   assert.ok(types.nodes().every(n=>n.height()===76&&decodeURIComponent(n.data('image')).includes('viewBox="0 0 230 76"')));
   assert.ok(types.edges().every(e=>e.style('curve-style')==='round-taxi'));

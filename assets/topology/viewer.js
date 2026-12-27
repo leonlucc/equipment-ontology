@@ -118,7 +118,7 @@
     </g>`;
   }
   function nodeImage(item, scope, badge='', kind='') {
-    const type = scope === 'tbox' ? item.id : item.labels.find(t => t !== 'Equipment') || 'Equipment';
+    const type = scope === 'tbox' ? item.id : item.labels[0] || 'Equipment';
     const known=Object.hasOwn(glyphs,type)?type:
       Object.keys(glyphs).find(k=>k!=='Equipment'&&typeFamily(k).has(type))||'Equipment';
     const color = typeColors[known];
@@ -496,8 +496,7 @@
           ({label:p.name || p.variable, key:p.variable, path:v.value,
             role:p.role || 'unspecified', dataType:p.data_type, description:p.description})));
       if (!entries.length) continue;
-      const ids = device.labels.filter(id => id !== 'Equipment');
-      if (!ids.length) ids.push('Equipment');
+      const ids = device.labels;
       for (const id of ids) types.set(id,nodeMaps.tbox.has(id) ? name(nodeMaps.tbox.get(id)) : id);
       const type = ids.map(id => types.get(id)).join('、');
       const peers = new Map();

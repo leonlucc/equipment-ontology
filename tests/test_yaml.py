@@ -15,7 +15,7 @@ class YamlTests(unittest.TestCase):
         self.yaml = self.path / 'tbox.yaml'
         self.pg = self.path / 'abox.pg'
         self.dl = self.path / 'tbox.dl'
-        self.pg.write_text('x :Equipment :Child name:"X" speed:5 binding_actual:"plc1"\n')
+        self.pg.write_text('x :Child name:"X" speed:5 binding_actual:"plc1"\n')
         self.base = '''types:
   Equipment:
     name: 设备
@@ -77,8 +77,8 @@ relations:
   CONTAINS: {}
   MECHANICAL: {}
 ''')
-        device = 'p :Equipment :Pump name:"P" source_ref:"a","b"'
-        local = 'm :Equipment :Motor name:"M" speed:5\n'
+        device = 'p :Pump name:"P" source_ref:"a","b"'
+        local = 'm :Motor name:"M" speed:5\n'
         for invalid, code in [
             (device + ' speed:1', 'INVALID_ATTRIBUTE'),
             (device + ' binding_actual:"plc"', 'INVALID_BINDING'),
@@ -155,9 +155,9 @@ relations:
             self.yaml.write_text(self.base.replace(old, new))
             self.expect('INVALID_SCHEMA')
         self.yaml.write_text(self.base.replace('{max: 10}', '{min: 0, max: 10}'))
-        self.pg.write_text('x :Equipment :Child name:"X" speed:0')
+        self.pg.write_text('x :Child name:"X" speed:0')
         self.expect('INVALID_ATTRIBUTE')
-        self.pg.write_text('x :Equipment :Child name:"X" speed:10')
+        self.pg.write_text('x :Child name:"X" speed:10')
         self.expect('ENGINE_UNAVAILABLE')
         self.yaml.write_text(self.base.replace('{max: 10}', '{max: 10, max_inclusive: false}'))
         self.expect('INVALID_ATTRIBUTE')
@@ -189,13 +189,13 @@ relations:
             self.yaml.write_text(variant)
             schema = v.types_model.Model(variant, v.number, v.NUM)
             self.assertEqual(schema.effective['Child']['variables']['actual']['role'], 'measured')
-            self.pg.write_text(f'x :Equipment :Child name:"X" binding_actual:"{expected}"')
+            self.pg.write_text(f'x :Child name:"X" binding_actual:"{expected}"')
             self.expect('ENGINE_UNAVAILABLE')
-            self.pg.write_text(f'x :Equipment :Child name:"X" binding_actual:"{expected.upper()}"')
+            self.pg.write_text(f'x :Child name:"X" binding_actual:"{expected.upper()}"')
             diagnostic = self.report()['diagnostics'][0]
             self.assertEqual(diagnostic['reason_code'], 'BINDING_TEMPLATE_MISMATCH')
             self.assertIn(expected, diagnostic['reason'])
-            self.pg.write_text('x :Equipment :Child name:"X"')
+            self.pg.write_text('x :Child name:"X"')
             self.expect('ENGINE_UNAVAILABLE')
 
         for old, new, code in [
@@ -224,7 +224,7 @@ relations:
                              ('binding_speed:"x"', 'UNKNOWN_VARIABLE'), ('binding_actual:4', 'INVALID_BINDING'),
                              ('binding_actual:" "', 'INVALID_BINDING'), ('binding_actual:"a","b"', 'INVALID_BINDING'),
                              ("binding_actual:'a'", 'DOUBLE_QUOTES_REQUIRED')]:
-            self.pg.write_text('x :Equipment :Child name:"X" ' + prop)
+            self.pg.write_text('x :Child name:"X" ' + prop)
             self.assertIn(reason, [d['reason_code'] for d in self.report()['diagnostics']], prop)
         self.pg.write_text('x :Equipment')
         self.expect('INVALID_ATTRIBUTE')
@@ -298,11 +298,11 @@ relations:
 '''
         self.yaml.write_text(self.base + extra + '  Both: {name: C, extends: [Child, Other]}\n')
         for tags in [':Both', ':Other :Child', ':Child :Other']:
-            self.pg.write_text(f'x :Equipment {tags} name:"X" speed:5')
+            self.pg.write_text(f'x {tags} name:"X" speed:5')
             self.expect('ENGINE_UNAVAILABLE')
-            self.pg.write_text(f'x :Equipment {tags} name:"X" speed:15')
+            self.pg.write_text(f'x {tags} name:"X" speed:15')
             self.expect('INVALID_ATTRIBUTE')
-            self.pg.write_text(f'x :Equipment {tags} name:"X"')
+            self.pg.write_text(f'x {tags} name:"X"')
             self.expect('INVALID_ATTRIBUTE')
         self.yaml.write_text(self.base + extra.replace('[5, 15]', '[15]'))
         self.expect('MEMBER_CONFLICT')
@@ -356,9 +356,9 @@ relations:
         self.yaml.write_text(self.base + '''
       tags: {data_type: string, multiple: true, enum: [open, closed]}
 ''')
-        self.pg.write_text('x :Equipment :Child name:"X" tags:"closed","open"')
+        self.pg.write_text('x :Child name:"X" tags:"closed","open"')
         self.expect('ENGINE_UNAVAILABLE')
-        self.pg.write_text('x :Equipment :Child name:"X" tags:"closed","bad"')
+        self.pg.write_text('x :Child name:"X" tags:"closed","bad"')
         self.expect('INVALID_ATTRIBUTE')
 
     def test_binding_is_not_a_fact(self):
@@ -366,6 +366,9 @@ relations:
         facts = v.facts(schema, v.Parser(self.pg.read_text()).parse())
         self.assertNotIn('binding_', facts)
         self.assertIn('is_a("Motor","Equipment")', facts)
+        self.assertIn('has_type("x","Child")', facts)
+        self.assertNotIn('has_type("x","Equipment")', facts)
+        self.assertNotIn('has_type("x","Motor")', facts)
 
     def test_unsafe_or_unsupported_rules(self):
         for source in ['.input equipment', '.include "file"', '.output instance_of(IO=file)',
@@ -394,6 +397,8 @@ relations:
         report = v.validate(self.path)
         self.assertEqual(report['status'], 'passed', report)
         self.assertIn(['C01', 'Actuator'], report['derived']['instance_of'])
+        self.assertEqual({node for node, t in report['derived']['instance_of'] if t == 'Equipment'},
+                         {'M01', 'P01', 'V01', 'C01', 'K01', 'S01', 'T01'})
         # Allow the generic actuator in this fixture so the domain rule can run.
         self.yaml.write_text(self.yaml.read_text().replace('[HydraulicCylinder, HydraulicTank]',
                                                            '[Actuator, HydraulicTank]'))

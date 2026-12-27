@@ -363,8 +363,8 @@ def inspect_abox(rows, text, path, diags):
                     values = row['properties'][0][1]
                     if len(values) != 1 or values[0][0] != 'string' or not values[0][1].strip():
                         issue(10, 'Space name must be a single nonblank string.', 'INVALID_SPACE')
-            elif 'Equipment' not in labels:
-                issue(10, 'Equipment node lacks Equipment.', 'MISSING_EQUIPMENT_LABEL')
+            elif not labels:
+                issue(10, 'Equipment node requires at least one type label.', 'MISSING_TYPE_LABEL')
         for key, values, _ in row['properties']:
             for kind, raw, value_pos in values:
                 if kind == 'number':
@@ -400,7 +400,7 @@ def inspect_relations(tbox, nodes, edges, issue):
     types = {}
     for obj, node in nodes.items():
         labels = {label for label, _ in node['labels']}
-        if 'Equipment' in labels and labels <= tbox.types.keys():
+        if labels and labels <= tbox.types.keys():
             types[obj] = set().union(*(tbox.lineage[t] for t in labels))
 
     for obj, edge in edges.items():

@@ -137,9 +137,7 @@ def build_data(model, inputs, report, output_dir=None):
             for label in item['labels']:
                 if label in links:
                     item['model_link'] = links[label]
-            # Equipment is a mandatory label, not a second concrete type.
-            concrete = set(item['labels']) - {'Equipment'} or {'Equipment'}
-            own = {key for label in concrete for key in schema.types[label].get('attributes', {})}
+            own = {key for label in item['labels'] for key in schema.types[label].get('attributes', {})}
             for prop in item['properties']:
                 key = prop['key']
                 if key.startswith('binding_'):

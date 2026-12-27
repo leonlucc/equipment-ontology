@@ -1,8 +1,8 @@
 # 教学示例，两台启闭机共用同一份结构说明。
-G01 :Equipment :SluiceGate name:"1号水闸"
-H01 :Equipment :HydraulicHoist name:"1号启闭机"
-H02 :Equipment :HydraulicHoist name:"2号启闭机"
-C01 :Equipment :Controller name:"控制柜"
+G01 :SluiceGate name:"1号水闸"
+H01 :HydraulicHoist name:"1号启闭机"
+H02 :HydraulicHoist name:"2号启闭机"
+C01 :Controller name:"控制柜"
 
 R01: G01 -> H01 :CONTAINS
 R02: G01 -> H02 :CONTAINS

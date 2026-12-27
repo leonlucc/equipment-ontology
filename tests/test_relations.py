@@ -37,7 +37,7 @@ SPEC = """relations:
       flags: {data_type: boolean, multiple: true}
       mode: {data_type: string, enum: [local, remote]}
 """
-NODES = 'K :Equipment :Controller\nC :Equipment :Cylinder\n'
+NODES = 'K :Controller\nC :Cylinder\n'
 EDGE = 'R: K -> C :INTERLOCK signal_id:"IL-001"'
 MODEL = BASE + SPEC
 
