@@ -95,6 +95,34 @@ relations:
         pump = next(n for n in data['abox']['nodes'] if n['id'] == 'P01')
         self.assertEqual(v.property_values(pump, 'source_ref'), ['设备清册:第3页', '技术手册:第12页'])
 
+    def test_declared_connections_without_instances(self):
+        self.write('')
+        with (self.path / 'tbox.yaml').open('a') as f:
+            f.write('''  DETECTION:
+    endpoints: [{a: [Motor], b: [Equipment]}]
+  LINK:
+    name: 联接
+    direction: undirected
+    endpoints:
+      - {a: [Motor, Equipment], b: [Motor, Equipment]}
+      - {a: [Equipment], b: [Motor]}
+''')
+        _, data = self.generate()
+        graph = data['tbox']
+        self.assertEqual(data['abox']['edges'], [])
+        self.assertEqual([e['labels'] for e in graph['edges']], [['IS_A']])
+        self.assertEqual(graph['relations']['LINK']['name'], '联接')
+        self.assertIn('FLUID', graph['relations'])
+        edges = graph['connections']
+        self.assertEqual(len({e['key'] for e in edges}), 4)
+        self.assertEqual([(e['id'], e['a'], e['b'], e['directed']) for e in edges], [
+            ('DETECTION', 'Motor', 'Equipment', True),
+            ('LINK', 'Motor', 'Motor', False),
+            ('LINK', 'Motor', 'Equipment', False),
+            ('LINK', 'Equipment', 'Equipment', False)])
+        lines = (self.path / 'tbox.yaml').read_text().splitlines()
+        self.assertIn('a: [Motor]', lines[edges[0]['source']['line'] - 1])
+
     def test_self_contained_output_and_readonly_inputs(self):
         before = v.snapshot(self.path)
         output, data = self.generate()

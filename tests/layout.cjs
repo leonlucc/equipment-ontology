@@ -93,3 +93,13 @@ for(const size of [20,50,100,200]){
     isMotor:n=>n.id==='motor',isPump:n=>n.id==='pump',layerGap:180});
   assert.deepEqual(nodes.map(n=>p.get(n.id).y/180),[0,0,1,2,3,4,5]);
 }
+
+const {typeTopology}=require('../assets/topology/layout.js');
+function typeFan(count){
+  const leaves=Array.from({length:count},(_,i)=>({id:'leaf'+i}));
+  return typeTopology({nodes:[{id:'Controller'},...leaves],
+    edges:leaves.map(n=>edge('Controller',n.id))},76);
+}
+const denseFan=typeFan(16);
+assert.ok(denseFan.layerGap>typeFan(3).layerGap);
+assert.equal(denseFan.positions.get('leaf0').x,denseFan.layerGap);

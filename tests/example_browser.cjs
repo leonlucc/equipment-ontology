@@ -251,10 +251,58 @@ async function verify(p) {
   await check(7,10);
   assert.match(await p.getAttribute('#aggregation-trigger','title'),/并联聚合 \+ 串联聚合/);
   await p.keyboard.press('Escape');
+  await open('hydraulic-hoist');
+  await p.click('#type-tab');await check(8,7);
+  await select('Pump');
+  await p.click('#type-topology');await check(8,9);
+  assert.equal(await p.innerText('#object-id'),'Pump');
+  await btn('更多画布操作');
+  const [topologyPNG]=await Promise.all([p.waitForEvent('download',{timeout:5000}),btn('导出 PNG')]);
+  assert.match(topologyPNG.suggestedFilename(),/类型关系拓扑[.]png$/);
+  assert.equal((await fs.readFile(await topologyPNG.path())).subarray(1,4).toString(),'PNG');
+  await p.click('#type-focus');await check(4,3);
+  await p.click('#type-focus');await check(8,9);
+  const declared=await p.evaluate(()=>{
+    const cy=document.querySelector('#cy')._cyreg.cy;
+    const detection=cy.edges('[relation="DETECTION"]');
+    detection.emit('tap');
+    return [detection.target().data('record').id,detection.style('target-arrow-shape'),
+      cy.edges().filter(e=>!!e.style('label')).length];
+  });
+  assert.deepEqual(declared,['Actuator','triangle',9]);
+  const typeGraph=await p.evaluateHandle(()=>document.querySelector('#cy')._cyreg.cy);
+  for(const [mode,count] of [['selected',1],['all',9],['auto',9]]){
+    await p.click('#connection-trigger');
+    await p.selectOption('#connection-labels',mode);
+    await p.click('#apply-connections');
+    assert.equal(await typeGraph.evaluate(cy=>cy.edges().filter(e=>!!e.style('label')).length),count);
+  }
+  await typeGraph.dispose();
+  assert.match(await p.innerText('#object-properties'),/tbox.yaml/);
+  await p.click('#connection-trigger');
+  for(const input of await p.locator('#connection-options input').all())
+    await input.setChecked(await input.inputValue()==='FLUID');
+  await p.click('#apply-connections');await check(4,4);
+  await select('Pump');
+  await p.click('#zoom-in');
+  const topology=await p.evaluateHandle(()=>document.querySelector('#cy')._cyreg.cy);
+  const before=await topology.evaluate(cy=>cy.zoom());
+  await p.click('#type-tree');await check(8,7);
+  assert.equal(await p.innerText('#object-id'),'Pump');
+  await p.click('#type-topology');await check(4,4);
+  assert.equal(await topology.evaluate(cy=>cy.container()===document.querySelector('#cy')),true);
+  assert.equal(await topology.evaluate(cy=>cy.zoom()),before);
+  await topology.dispose();
+  await p.fill('#search','液压连接');
+  assert.match(await p.innerText('#search-result'),/找到 4 个/);
   await open('stepper-motor');await check(1,0);
   assert.equal(await p.isDisabled('#relation-trigger'),true);
   await p.click('#type-tab');await check(2,1);
   await depth('全部展开');await check(3,2);
+  await p.click('#type-topology');await check(0,0);
+  await p.click('#connection-trigger');await p.check('#isolated-types');
+  await p.click('#apply-connections');await check(3,0);
+  await p.click('#type-tree');await check(3,2);
   await open('sluice-gate');
   await p.click('#bindings-tab');
   assert.match(await p.innerText('#binding-empty'),/没有已绑定/);

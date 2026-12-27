@@ -74,7 +74,22 @@ def type_graph(schema, text):
             edges.append(dict(id=None, key=key('edge', [name, parent]), labels=['IS_A'],
                               source=source(start), properties=[], a=name, b=parent,
                               directed=True, implicit='extends' not in spec))
-    return {'nodes': nodes, 'edges': edges}
+    # Keep IS_A separate: the viewer traverses those edges as a hierarchy.
+    connections = {}
+    for label, relation in schema.relations.items():
+        direction = relation.get('direction')
+        for i, pair in enumerate(relation.get('endpoints', [])):
+            origin = source(schema.marks['relations', label, 'endpoints', i])
+            for a in pair['a']:
+                for b in pair['b']:
+                    ends = sorted((a, b)) if direction == 'undirected' else (a, b)
+                    identity = (label, *ends)
+                    if identity not in connections:
+                        connections[identity] = dict(
+                            id=label, key=key('connection', identity), labels=[label],
+                            source=origin, properties=[], a=a, b=b, directed=direction == 'directed')
+    return {'nodes': nodes, 'edges': edges, 'connections': list(connections.values()),
+            'relations': schema.relations}
 
 
 def property_values(item, key):

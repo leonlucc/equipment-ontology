@@ -65,7 +65,23 @@
         </div>
       </div>
       <div class="review-tools" id="type-tools" hidden>
-        <div class="tool-menu">
+        <div class="type-modes" role="group" aria-label="类型视图模式">
+          <button id="type-tree" aria-pressed="true">继承树</button>
+          <button id="type-topology" aria-pressed="false">关系拓扑</button>
+        </div>
+        <div class="tool-menu" id="connection-tools" hidden>
+          <button id="connection-trigger" data-popup="connection-menu" aria-controls="connection-menu" aria-expanded="false">关系</button>
+          <div class="tool-popup relation-popup" id="connection-menu" hidden>
+            <fieldset><legend>声明关系 <small>端点组合数</small></legend>
+              <div id="connection-options"></div>
+            </fieldset>
+            <label>关系名称 <select id="connection-labels"><option value="auto">自动避让</option><option value="all">全部显示</option><option value="selected">仅选中</option></select></label>
+            <label><input type="checkbox" id="isolated-types">显示未连接类型</label>
+            <div class="popup-actions"><button id="all-connections">重置</button><button id="apply-connections" class="primary">应用</button></div>
+          </div>
+        </div>
+        <button id="type-focus" hidden>聚焦</button>
+        <div class="tool-menu" id="depth-tools">
           <button id="depth-trigger" data-popup="depth-menu" aria-controls="depth-menu" aria-expanded="false"></button>
           <div class="tool-popup popup-commands" id="depth-menu" hidden>
             <button id="default-depth">仅前两级</button><button id="expand-types">全部展开</button>

@@ -228,3 +228,15 @@ button.badge:hover,button.badge:focus-visible{background:#d6eee8;color:#07695e}
   .tab-bar .tabs { gap:4px }
   .tab-bar .mobile-trigger { padding-inline:4px }
 }
+
+.type-modes { display:flex; background:#eff4f6; padding:2px; border-radius:8px; }
+.type-modes button { background:transparent; border-color:transparent; white-space:nowrap; }
+.type-modes button[aria-pressed="true"] { background:white; color:#08776a; font-weight:600; box-shadow:0 1px 4px #254a5426; }
+#connection-menu { overflow-wrap:anywhere; }
+#connection-options { border-bottom:1px solid #e4ebef; padding-bottom:4px; }
+#connection-options small { margin-left:auto; }
+@container (max-width: 490px) {
+  #connection-tools { position:static; }
+  #connection-menu { top:100%; left:8px; }
+  #type-tools button { padding-inline:4px; }
+}

@@ -53,7 +53,7 @@
     return (a.x-s.x)*sn.x+(a.y-s.y)*sn.y>EPS&&(b.x-t.x)*tn.x+(b.y-t.y)*tn.y>EPS;
   }
   // Exact shared segments are expensive; nearby parallel segments and crossings are softer costs.
-  function congestion(points,occupied){
+  function congestion(points,occupied,tightPorts=false){
     let cost=0;
     for(let i=1;i<points.length;i++){
       const a=points[i-1],b=points[i],horizontal=same(a.y,b.y);
@@ -62,7 +62,9 @@
         if(!otherHorizontal&&!same(c.x,d.x))continue;
         if(horizontal===otherHorizontal){
           const gap=horizontal?Math.abs(a.y-c.y):Math.abs(a.x-c.x);
-          if(gap>=10)continue;
+          // Dense type ports can be closer than 10 px. Their short parallel
+          // stubs should not outweigh an actual crossing or shared segment.
+          if(gap>=10||(tightPorts&&gap>=EPS&&!horizontal))continue;
           const overlap=horizontal?Math.min(Math.max(a.x,b.x),Math.max(c.x,d.x))-Math.max(Math.min(a.x,b.x),Math.min(c.x,d.x)):Math.min(Math.max(a.y,b.y),Math.max(c.y,d.y))-Math.max(Math.min(a.y,b.y),Math.min(c.y,d.y));
           if(overlap>EPS)cost+=overlap*(gap<EPS?10000:60*(10-gap)/10);
         }else{
@@ -76,7 +78,7 @@
   function routeEdges(nodes,edges,layerGap=0){
     const map=new Map(nodes.map(n=>[n.id,n])),boxes=nodes.map(box),pairs=new Map(),routes=new Map(),occupied=[],slots=new Map();
     for(const e of edges){
-      if(e.directed&&(!layerGap||e.source===e.target)){const s=map.get(e.source),t=map.get(e.target);routes.set(e.id,{kind:'directed',points:[],directedStyle:e.source===e.target?'bezier':s&&t&&(same(s.x,t.x)||same(s.y,t.y))?'straight':'round-taxi'});continue;}
+      if(e.directed&&!e.typeConnection&&(!layerGap||e.source===e.target)){const s=map.get(e.source),t=map.get(e.target);routes.set(e.id,{kind:'directed',points:[],directedStyle:e.source===e.target?'bezier':s&&t&&(same(s.x,t.x)||same(s.y,t.y))?'straight':'round-taxi'});continue;}
       const key=JSON.stringify([e.source,e.target].sort());if(!pairs.has(key))pairs.set(key,[]);pairs.get(key).push(e);}
     const groups=[...pairs.values()];
     // Plan both ends before routing. Incoming, outgoing, long and parallel
@@ -133,7 +135,7 @@
         for(const slot of ports(node))if(slot.face===face&&Math.abs(slot.offset-p.offset)<5)slot.uses++;
       }
     }
-    function fanRoute(s,t,[sp,tp]){
+    function fanRoute(s,t,[sp,tp],obstacles=occupied,refine=false,horizontal=false){
       const sf=sp.face,tf=tp.face;
       const a=attachment(s,sf,sp.offset),b=attachment(t,tf,tp.offset);
       // The outermost runs turn closest to the hub, including one-sided fans.
@@ -144,15 +146,20 @@
       const hubPort=sourceHub?sp:tp;
       const depth=list.filter(p=>(p.position-hub.x)*dx>0&&
         (hubPort.offset-p.offset)*dx>0).length;
-      const y=(a.y+b.y)/2+Math.sign(hub.y-leaf.y)*(depth-(list.length-1)/4)*Math.min(13,64/list.length);
+      const spread=horizontal?list.filter(p=>(p.position-hub.x)*dx>0).length:list.length;
+      const pitch=horizontal?Math.min(16,(Math.abs(a.y-b.y)-28)/Math.max(1,spread)):Math.min(13,64/list.length);
+      const center=horizontal?(spread-1)/2:(list.length-1)/4;
+      const y=(a.y+b.y)/2+Math.sign(hub.y-leaf.y)*(depth-center)*pitch;
       // Shift crowded horizontal runs within the free band between the two cards.
       let points,best=Infinity;
-      for(const shift of [0,-12,12,-24,24,-36,36,-48,48]){
+      const shifts=[0,-12,12,-24,24,-36,36,-48,48];
+      if(refine)for(let d=60;d<Math.abs(a.y-b.y);d+=12)shifts.push(-d,d);
+      for(const shift of shifts){
         const lane=y+shift;
         if(lane<Math.min(a.y,b.y)+12||lane>Math.max(a.y,b.y)-12)continue;
         const candidate=simplify([a,{x:a.x,y:lane},{x:b.x,y:lane},b]);
         if(!clear(candidate,boxes,s.id,t.id))continue;
-        const cost=congestion(candidate,occupied)+Math.abs(shift);
+        const cost=congestion(candidate,obstacles,horizontal)+Math.abs(shift);
         if(cost<best){points=candidate;best=cost;}
         if(best===0)break;
       }
@@ -186,6 +193,7 @@
       const a=pick(sl,sf),b=pick(tl,tf);return [a,b];
     }
     function commit(id,route){routes.set(id,route);for(let i=1;i<route.points.length;i++)occupied.push([route.points[i-1],route.points[i]]);}
+    const fans=[];
     // Draw adjacent fans before selecting longer obstacle detours.
     if(layerGap)for(const group of groups)for(const e of group){
       const s=map.get(e.source),t=map.get(e.target);
@@ -193,8 +201,11 @@
       if(group.length>1&&same(s.x,t.x))continue; // Preserve aligned parallel arcs.
       const plan=plans.get(e);
       if(!plan?.every(p=>p.assigned&&normals[p.face].y))continue;
-      const route=fanRoute(s,t,plan);
-      if(route)commit(e.id,route);
+      const route=fanRoute(s,t,plan,occupied,false,e.typeConnection);
+      if(route){
+        commit(e.id,route);
+        if(e.typeConnection&&route.points.length>2)fans.push(e);
+      }
     }
     for(const group of groups){
 
@@ -231,6 +242,12 @@
         const lane=(index-(group.length-1)/2)*28;
         const xs=[(a.x+b.x)/2+lane,Math.min(s.x-s.width/2,t.x-t.width/2)-40-index*24,Math.max(s.x+s.width/2,t.x+t.width/2)+40+index*24];
         const ys=[(a.y+b.y)/2+lane,Math.min(s.y-s.height/2,t.y-t.height/2)-40-index*24,Math.max(s.y+s.height/2,t.y+t.height/2)+40+index*24];
+        if(e.typeConnection&&layerGap&&Math.abs(s.y-t.y)>layerGap+EPS){
+          // Outer lanes stay clear of intervening ranks, even on feedback links.
+          const band=boxes.filter(r=>r.bottom>=Math.min(a.y,b.y)&&r.top<=Math.max(a.y,b.y));
+          if(band.length)xs.push(Math.min(...band.map(r=>r.left))-24-index*16,
+            Math.max(...band.map(r=>r.right))+24+index*16);
+        }
         const nearby=boxes.filter(r=>r.id!==s.id&&r.id!==t.id).sort((x,y)=>Math.abs((x.left+x.right)/2-(s.x+t.x)/2)+Math.abs((x.top+x.bottom)/2-(s.y+t.y)/2)-Math.abs((y.left+y.right)/2-(s.x+t.x)/2)-Math.abs((y.top+y.bottom)/2-(s.y+t.y)/2)).slice(0,3);
         const turnLanes=[];
         for(const r of nearby){
@@ -261,7 +278,42 @@
         const points=viable[0].points;commit(e.id,{kind:'orthogonal',points,...segments(points),...meta});
       }
     }
+    // Revisit early decisions against the complete drawing. Only accept
+    // improvements, and cap the second pass on very large models.
+    for(const e of fans.slice(0,120)){
+      const old=routes.get(e.id),others=occupied.filter(([a])=>!old.points.includes(a));
+      const cost=congestion(old.points,others,true);
+      if(!cost)continue;
+      const next=fanRoute(map.get(e.source),map.get(e.target),plans.get(e),others,true,true);
+      if(next&&congestion(next.points,others,true)<cost){
+        occupied.length=0;
+        for(const pair of others)occupied.push(pair);
+        commit(e.id,next);
+      }
+    }
     return routes;
   }
-  return {routeEdges};
+
+  // Transpose the entire routing problem, including card dimensions and
+  // ports. Reflection reverses signed perpendicular distances.
+  function routeTypes(nodes,edges,gap){
+    const swap=({x,y})=>({x:y,y:x});
+    const vertical=nodes.map(n=>({id:n.id,...swap(n),width:n.height,height:n.width}));
+    const routes=routeEdges(vertical,edges.map(e=>({...e,typeConnection:true})),gap);
+    const faces={top:'left',bottom:'right',left:'top',right:'bottom'};
+    for(const route of routes.values()){
+      route.points=route.points.map(swap);
+      for(const end of ['source','target']){
+        const key=end+'Endpoint',face=end+'Face';
+        if(route[key])route[key]=route[key].split(' ').reverse().join(' ');
+        if(route[face])route[face]=faces[route[face]];
+      }
+      if(route.distances)route.distances=route.distances.map(d=>-d);
+      if(route.curveDistance)route.curveDistance*=-1;
+      route.labelX=0;
+      route.labelY=-8;
+    }
+    return routes;
+  }
+  return {routeEdges,routeTypes};
 });

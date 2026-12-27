@@ -16,11 +16,11 @@
   }
 
   // Iterative Kosaraju pass. Rank the condensation DAG by longest path.
-  function rank(group, priority){
+  function rank(group, priority, preferSources){
     // In a supply network, composition is a local constraint. A contained
     // device cannot pull the entire assembly up to its electrical neighbour.
     const sources=group.filter(v=>priority(v)>=2&&!v.in.length);
-    if(sources.length&&group.every(v=>v.assemblyOnly)){
+    if(sources.length&&(preferSources||group.every(v=>v.assemblyOnly))){
       const queue=sources.slice();
       for(const v of queue)v.level=0;
       for(const v of queue)for(const w of v.links.keys()){
@@ -183,7 +183,7 @@
     }
   }
 
-  function backbone(graph,{layerGap=170,priority=()=>0,isMotor=()=>false,isPump=()=>false,width=190},sizes){
+  function backbone(graph,{layerGap=170,priority=()=>0,isMotor=()=>false,isPump=()=>false,width=190,preferSources=false},sizes){
     const vertices=new Map(graph.nodes.map(node=>[node.id,{
       node,width:sizes.get(node.id)||width,assemblyOnly:true,drives:new Set(),in:[],out:[],links:new Map(),up:[],down:[]
     }]));
@@ -206,7 +206,7 @@
     let left=0,bottom=-1;
     for(const group of components(vertices.values(),v=>v.links.keys())){
       if(group.length===1&&!sizes.has(group[0].node.id)){singles.push(group[0]);continue;}
-      rank(group,v=>priority(v.node));
+      rank(group,v=>priority(v.node),preferSources);
       arrange(group);
       const min=Math.min(...group.map(v=>v.x-v.width/2));
       for(const v of group){
@@ -265,7 +265,26 @@
     }
     return main;
   }
-  const api={positions};
+  // Rank all declared types together, including sensors. Rotate the ranks
+  // so horizontal gaps accommodate type cards and relation labels.
+  function typeTopology(graph, height){
+    const positions=backbone(graph,{width:height+68,layerGap:1,preferSources:true,
+      priority:n=>n.id==='Motor'||n.id==='Controller'?2:0,
+      isMotor:n=>n.id==='Motor',isPump:n=>n.id==='Pump'},new Map());
+    // Count every boundary crossed, including intermediate ones on long links.
+    const cuts=new Int32Array(positions.size+1);
+    for(const {a,b} of graph.edges){
+      const start=positions.get(a).y,end=positions.get(b).y;
+      cuts[Math.min(start,end)]++;
+      cuts[Math.max(start,end)]--;
+    }
+    let peak=0,active=0;
+    for(const delta of cuts)peak=Math.max(peak,active+=delta);
+    const layerGap=390+Math.min(240,Math.max(0,peak-5)*14);
+    for(const p of positions.values())[p.x,p.y]=[p.y*layerGap,p.x];
+    return {positions,layerGap};
+  }
+  const api={positions,typeTopology};
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.EquipmentLayout=api;
 })(globalThis);

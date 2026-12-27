@@ -140,3 +140,31 @@ for(const sign of [-1,1]){
   assert.ok(ports.every(p=>p.x===95*sign));
   assert.ok(ports[0].y<ports[1].y&&ports[1].y<ports[2].y);
 }
+
+// Horizontal type fans keep ports and bends ordered, even at a fixed narrow gap.
+const {routeTypes}=require('../assets/topology/routing.js');
+for(const count of [6,10,16]){
+  const nodes=[n('hub',0,0,230,76)],edges=[];
+  for(let i=0;i<count;i++){
+    nodes.push(n(i,390,(i-(count-1)/2)*194,230,76));
+    edges.push(i%2?edge(i,i,'hub'):edge(i,'hub',i));
+  }
+  const routes=routeTypes(nodes,edges,390);
+  const paths=edges.map(e=>{
+    const route=routes.get(e.id);
+    orthogonal(route);
+    return e.source==='hub'?route.points:route.points.slice().reverse();
+  });
+  for(const [i,path] of paths.entries()){
+    assert.equal(path[0].x,115);
+    assert.equal(path.at(-1).x,275);
+    if(!i)continue;
+    assert.ok(path[0].y>paths[i-1][0].y);
+    if(i<count/2)assert.ok(path[1].x>paths[i-1][1].x);
+    if(i>count/2)assert.ok(path[1].x<paths[i-1][1].x);
+  }
+}
+const bypass=routeTypes([n('A',0,0),n('B',780,0),n('middle',390,0,230,300)],
+  [{...edge('back','B','A'),directed:true}],390).get('back');
+orthogonal(bypass);
+assert.ok(bypass.points.some(p=>Math.abs(p.y)>150));
